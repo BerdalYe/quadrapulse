@@ -1,0 +1,279 @@
+// A play session: fixed 240 Hz physics decoupled from rendering, camera, death/respawn, practice, completion.
+import { compile, Sim, type Compiled, type StartOpts } from '../engine/sim';
+import { TPS, DT, SPEEDS } from '../engine/constants';
+import type { LevelData } from '../levels/types';
+import { World, visualState, type View, ORB_COL, PORTAL_COL } from '../render/renderer';
+import { input } from '../input/input';
+import { advance } from '../engine/loop';
+import { audio } from '../audio/audio';
+import { save, persist, progress } from '../save/save';
+
+export interface PlayOpts {
+  practice: boolean;
+  start?: StartOpts;
+  testMode?: boolean;                 // from editor: no progress saved
+  custom?: { buffer: AudioBuffer; offset: number; bpm: number } | null;
+  demo?: { inputs: number[]; K: number };   // attract mode: replays recorded bot inputs, silent
+}
+export interface RunStats { attempts: number; jumps: number; time: number; practice: boolean; levelId: string }
+
+const VIEW_H = 320;
+
+export function makeView(W: number, H: number, dpr: number, camX = 0, camY = 0, mirror = false): View {
+  let scale = H / VIEW_H;
+  if (W / scale < 440) scale = W / 440;
+  return { W, H, dpr, scale, viewW: W / scale, viewH: H / scale, camX, camY, mirror };
+}
+
+export class Play {
+  C: Compiled; world: World; sim!: Sim;
+  checkpoints: Sim[] = [];
+  attempt = 0; jumps = 0; time = 0;
+  state: 'play' | 'dead' | 'done' | 'paused' = 'play';
+  deathT = 0; doneT = 0; acc = 0;
+  camX = 0; camY = -90; camInit = false;
+  fps = 0; private fpsAcc = 0; private fpsN = 0;
+  bestThisSession = 0;
+  attemptX = 0; attemptY = 140;
+  onComplete: ((s: RunStats) => void) | null = null;
+  private lastJumps = 0;
+  private completeShown = false;
+  bpm: number;
+
+  constructor(public level: LevelData, public opts: PlayOpts) {
+    this.C = compile(level);
+    this.world = new World(level, this.C);
+    this.bpm = opts.custom?.bpm || level.song.bpm;
+    this.respawn(true);
+  }
+
+  get practice() { return this.opts.practice; }
+
+  songOffset(s: Sim) {
+    const st = this.opts.start;
+    const base = st?.x ? st.x / SPEEDS[st.speed ?? this.C.startSpeed] : 0;
+    return base + s.t / TPS;
+  }
+
+  respawn(first = false) {
+    const cp = this.practice ? this.checkpoints[this.checkpoints.length - 1] : undefined;
+    this.sim = cp ? cp.clone() : new Sim(this.C, this.opts.start);
+    this.sim.ev = [];
+    this.lastJumps = this.sim.jumps;
+    this.state = 'play';
+    this.acc = 0;
+    this.attempt++;
+    this.world.trails = [[], []];
+    if (!this.opts.testMode && !this.opts.demo) {
+      const pr = progress(this.level.id);
+      pr.attempts++; save.stats.attempts++;
+      persist();
+    }
+    const p = this.sim.players[0];
+    this.attemptX = p.x + 170; this.attemptY = Math.max(140, p.y + 110);
+    if (first || !this.camInit) { this.snapCamera(); }
+    input.clearQueue();
+    if (!this.opts.demo) audio.play(this.level.song, this.songOffset(this.sim), this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
+  }
+
+  private demoInput(): boolean {
+    const d = this.opts.demo!;
+    return !!d.inputs[Math.floor(this.sim.t / d.K)];
+  }
+
+  snapCamera() {
+    const p = this.sim.players[0];
+    this.camY = this.targetCamY(makeView(window.innerWidth, window.innerHeight, 1), p.y);
+    this.camInit = true;
+  }
+
+  placeCheckpoint() {
+    if (!this.practice || this.state !== 'play') return;
+    this.checkpoints.push(this.sim.clone());
+    audio.checkpoint();
+    const p = this.sim.players[0];
+    this.world.ring(p.x, p.y, '#5dff5d', 30);
+  }
+  removeCheckpoint() {
+    if (!this.practice || !this.checkpoints.length) return;
+    this.checkpoints.pop();
+    audio.blip(440, 0.1, 'triangle', 0.15);
+  }
+  setPractice(on: boolean) {
+    this.opts.practice = on;
+    if (!on) this.checkpoints = [];
+    this.attempt--; // the switch itself is not an attempt
+    if (!this.opts.testMode) { const pr = progress(this.level.id); pr.attempts--; save.stats.attempts--; }
+    this.respawn();
+  }
+  restart() { this.respawn(); }
+
+  pause() {
+    if (this.state !== 'play') return;
+    this.state = 'paused'; audio.stop();
+  }
+  resume() {
+    if (this.state !== 'paused') return;
+    this.state = 'play'; this.acc = 0; input.clearQueue();
+    audio.play(this.level.song, this.songOffset(this.sim), this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
+  }
+
+  private recordProgress(pct: number) {
+    if (this.opts.testMode || this.opts.demo) return;
+    const pr = progress(this.level.id);
+    if (this.practice) pr.practice = Math.max(pr.practice, pct);
+    else pr.best = Math.max(pr.best, pct);
+    persist();
+  }
+
+  private die() {
+    this.state = 'dead'; this.deathT = 0;
+    for (const q of this.sim.players) this.world.burst(q.x, q.y, save.icon.c1);
+    if (this.opts.demo) return;
+    audio.stop(); audio.death();
+    const pct = Math.floor(this.sim.progress() * 100);
+    this.bestThisSession = Math.max(this.bestThisSession, pct);
+    this.recordProgress(pct);
+  }
+
+  private complete() {
+    this.state = 'done'; this.doneT = 0;
+    if (this.opts.demo) { this.respawn(); return; }
+    audio.stop(); audio.complete();
+    const p = this.sim.players[0];
+    for (let i = 0; i < 4; i++) this.world.burst(p.x + 60 + i * 30, p.y + (i - 2) * 30, ['#ffe23c', '#5dff5d', '#3cd8ff', '#ff5ad1'][i], 30, 340);
+    this.recordProgress(100);
+    if (!this.opts.testMode && !this.practice) {
+      const pr = progress(this.level.id);
+      pr.time = pr.time ? Math.min(pr.time, this.sim.t / TPS) : this.sim.t / TPS;
+      if (!pr.completed) save.stats.completed++;
+      pr.completed = true; persist();
+    }
+  }
+
+  /** advance by real time dt (seconds) */
+  frame(dt: number) {
+    this.fpsAcc += dt; this.fpsN++;
+    if (this.fpsAcc >= 0.5) { this.fps = Math.round(this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; }
+    this.world.update(dt);
+    if (this.state === 'play') {
+      this.time += dt;
+      this.acc = advance(this.sim, this.acc, dt, () => (this.opts.demo ? this.demoInput() : input.consume()));
+      this.handleEvents();
+      const nj = this.sim.jumps - this.lastJumps;
+      if (nj > 0) { this.jumps += nj; if (!this.opts.testMode && !this.opts.demo) { progress(this.level.id).jumps += nj; save.stats.jumps += nj; } }
+      this.lastJumps = this.sim.jumps;
+      if (this.sim.dead) this.die();
+      else if (this.sim.done) this.complete();
+    } else if (this.state === 'dead') {
+      this.deathT += dt;
+      if (this.deathT >= 0.4) this.respawn();
+    } else if (this.state === 'done') {
+      this.doneT += dt;
+      if (this.doneT > 1.7 && !this.completeShown) {
+        this.completeShown = true;
+        this.onComplete?.({ attempts: this.attempt, jumps: this.jumps, time: this.time, practice: this.practice, levelId: this.level.id });
+      }
+    }
+  }
+
+  private handleEvents() {
+    const ev = this.sim.ev!;
+    for (const e of ev) {
+      switch (e.type) {
+        case 'orb': this.world.ring(e.x, e.y, ORB_COL[e.extra as string] || '#fff', 45); break;
+        case 'pad': this.world.ring(e.x, e.y - 12, ORB_COL[e.extra as string] || '#fff', 35); break;
+        case 'portal': this.world.ring(e.x, e.y, PORTAL_COL[e.extra as string] || '#fff', 60); break;
+        case 'land':
+          if (save.settings.particles) for (let i = 0; i < 4; i++) this.world.particles.push({ x: e.x - 10, y: e.y - 14 * (this.sim.players[e.pi]?.flip ?? 1), vx: -40 - Math.random() * 60, vy: Math.random() * 40, life: 0, max: 0.3, size: 3, color: '#fff', kind: 0, g: -100 });
+          break;
+        case 'spider': this.world.rings.push({ x: e.x, y: (e.y + (e.extra as number)) / 2, r0: 4, r1: 20, life: 0, max: 0.2, color: save.icon.c2, w: 6 }); break;
+      }
+    }
+    ev.length = 0;
+  }
+
+  targetCamY(v: View, py: number) {
+    const p = this.sim.players[0];
+    if (this.sim.dual || p.ceil != null) {
+      const fl = this.sim.dual ? Math.min(...this.sim.players.map(q => q.floor)) : p.floor;
+      const ce = this.sim.dual ? Math.max(...this.sim.players.map(q => q.ceil ?? q.floor + 270)) : p.ceil!;
+      return (fl + ce) / 2 - v.viewH / 2;
+    }
+    let cy = this.camY;
+    const top = cy + v.viewH - 110, bot = cy + 70;
+    if (py > top) cy += py - top;
+    if (py < bot) cy -= bot - py;
+    return Math.max(-90, cy);
+  }
+
+  render(c: CanvasRenderingContext2D, W: number, H: number, dpr: number, rdt: number, showHitboxes: boolean, showFps: boolean) {
+    const alpha = this.state === 'play' ? this.acc / DT : 1;
+    const sim = this.sim;
+    const p = sim.players[0];
+    const px = p.px + (p.x - p.px) * alpha;
+    const py = p.py + (p.y - p.py) * alpha;
+    const v0 = makeView(W, H, dpr);
+    // camera: fixed horizontal offset; vertical only when needed, smoothed
+    const tgt = this.targetCamY(v0, py);
+    const k = 1 - Math.exp(-rdt * (p.ceil != null || sim.dual ? 5 : 7));
+    this.camY += (tgt - this.camY) * k;
+    this.camX = px - v0.viewW * 0.3;
+    const v = makeView(W, H, dpr, this.camX, this.camY, !!sim.mirror);
+    const songT = this.songOffset(sim) + (this.state === 'play' ? alpha * DT : 0);
+    const beatPos = songT * this.bpm / 60;
+    const beat = Math.exp(-((beatPos % 1 + 1) % 1) * 5);
+    const vs = visualState(this.level, this.C, sim);
+    const W_ = this.world;
+    W_.drawBackground(c, v, vs, beat);
+    W_.worldTf(c, v);
+    // ground / ceiling slide in and out
+    const floorT = sim.dual ? Math.min(...sim.players.map(q => q.floor)) : p.floor;
+    const ceilT = sim.dual ? Math.max(...sim.players.map(q => q.ceil ?? 270)) : p.ceil;
+    const kk = 1 - Math.exp(-rdt * 8);
+    W_.visFloor += (floorT - W_.visFloor) * kk;
+    if (ceilT == null) { if (W_.visCeil != null) { W_.visCeil += (v.camY + v.viewH + 80 - W_.visCeil) * kk; if (W_.visCeil > v.camY + v.viewH + 60) W_.visCeil = null; } }
+    else W_.visCeil = W_.visCeil == null ? v.camY + v.viewH + 60 : W_.visCeil + (ceilT - W_.visCeil) * kk;
+    W_.drawObjects(c, v, sim, vs, beat, songT, false);
+    W_.drawEnd(c, v, this.C.endX);
+    W_.drawGround(c, v, vs, W_.visFloor, W_.visCeil);
+    // checkpoints
+    if (this.practice) for (const cp of this.checkpoints) {
+      const q = cp.players[0];
+      c.save(); c.translate(q.x, q.y); c.rotate(Math.PI / 4);
+      c.fillStyle = '#5dff5d'; c.strokeStyle = '#fff'; c.lineWidth = 2; c.fillRect(-7, -7, 14, 14); c.strokeRect(-7, -7, 14, 14); c.restore();
+    }
+    if (this.state !== 'dead') W_.drawPlayers(c, sim, alpha, save.icon, songT, save.icon.glow);
+    W_.drawEffects(c);
+    if (showHitboxes) W_.drawHitboxes(c, v, sim);
+    // ---- screen-space HUD
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const [ax, ay] = W_.toScreen(v, this.attemptX, this.attemptY);
+    if (ax > -400 && ax < W + 400 && !this.opts.demo) {
+      c.font = `bold ${Math.round(28 * v.scale / 1.6)}px "Trebuchet MS", system-ui, sans-serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 5; c.strokeStyle = '#000'; c.fillStyle = '#fff';
+      const txt = (this.practice ? 'Practice · ' : '') + 'Attempt ' + this.attempt;
+      c.strokeText(txt, ax, ay); c.fillText(txt, ax, ay);
+    }
+    if (this.opts.demo) return;
+    // progress bar
+    const pct = sim.progress();
+    const bw = Math.min(W * 0.5, 420), bx = (W - bw) / 2, by = 12;
+    c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(bx - 2, by - 2, bw + 4, 14);
+    c.fillStyle = this.practice ? '#5dff5d' : '#7dff3a'; c.fillRect(bx, by, bw * pct, 10);
+    c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.strokeRect(bx - 2, by - 2, bw + 4, 14);
+    c.font = 'bold 14px "Trebuchet MS", system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.lineWidth = 3; c.strokeStyle = '#000'; c.fillStyle = '#fff';
+    const pt = Math.floor(pct * 100) + '%';
+    c.strokeText(pt, bx + bw + 10, by + 5); c.fillText(pt, bx + bw + 10, by + 5);
+    if (showFps) { c.textAlign = 'left'; c.strokeText(this.fps + ' FPS', 10, 18); c.fillText(this.fps + ' FPS', 10, 18); }
+    if (this.state === 'done') {
+      const u = Math.min(1, this.doneT / 0.4);
+      c.save(); c.translate(W / 2, H * 0.42); c.scale(0.6 + 0.4 * u, 0.6 + 0.4 * u);
+      c.font = `bold ${Math.min(64, W / 11)}px "Trebuchet MS", system-ui, sans-serif`; c.textAlign = 'center';
+      c.lineWidth = 8; c.strokeStyle = '#000'; c.fillStyle = this.practice ? '#5dff5d' : '#ffe23c';
+      const t = this.practice ? 'PRACTICE COMPLETE!' : 'LEVEL COMPLETE!';
+      c.globalAlpha = u; c.strokeText(t, 0, 0); c.fillText(t, 0, 0); c.restore();
+    }
+  }
+}
