@@ -95,6 +95,8 @@ export interface SimEvent { type: string; x: number; y: number; extra?: unknown;
 export interface StartOpts { x?: number; y?: number; mode?: Mode; speed?: number; flip?: number; mini?: boolean }
 
 export class Sim {
+  /** visual cube spin rate: 1 = GD (~180 deg per jump), 0.5 = 90 deg per jump. Never affects physics. */
+  static spin = 1;
   C: Compiled; t = 0; speed: number; mirror = 0; hold = false; token = false; used: Uint8Array;
   dead = false; done = false; jumps = 0; dual = false; dualCy = 135; players: Player[];
   trigAct: Int32Array; nextTrig = 0; ev: SimEvent[] | null = null;
@@ -341,7 +343,7 @@ export class Sim {
     const md = p.mode;
     if (md === 'cube') {
       if (p.ground) { const tgt = Math.round(p.rot / 90) * 90; p.rot += (tgt - p.rot) * 0.5; if (Math.abs(tgt - p.rot) < 0.5) p.rot = tgt; }
-      else p.rot += p.flip * (180 / (p.mini ? 20 / 60 : 26 / 60)) / TPS;
+      else p.rot += p.flip * Sim.spin * (180 / (p.mini ? 20 / 60 : 26 / 60)) / TPS;
     } else if (md === 'ball') p.rot += p.flip * 600 * (SPEEDS[s] / SPEEDS[1]) / TPS;
     else if (md === 'wave') p.rot = -Math.atan2(p.y - p.py, dx) * 57.2958;
     else if (md === 'ship' || md === 'ufo' || md === 'swing') {

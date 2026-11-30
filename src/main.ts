@@ -3,7 +3,7 @@ import { app } from './app';
 import { input } from './input/input';
 import { audio } from './audio/audio';
 import { save } from './save/save';
-import { showMenu, showPause, showHud } from './ui/screens';
+import { showMenu, showPause, showHud, applySpin } from './ui/screens';
 import { Editor } from './ui/editor';
 import type { LevelData } from './levels/types';
 
@@ -19,6 +19,7 @@ window.addEventListener('resize', resize);
 resize();
 
 audio.setVolumes(save.settings.music, save.settings.sfx);
+applySpin();
 input.attach(canvas);
 input.onAction = a => {
   const p = app.play;

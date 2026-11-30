@@ -7,7 +7,7 @@ export interface SaveData {
   version: 1;
   levels: Record<string, LevelProgress>;
   icon: { shape: number; c1: string; c2: string; glow: boolean };
-  settings: { music: number; sfx: number; fps: boolean; hitboxes: boolean; particles: boolean };
+  settings: { music: number; sfx: number; fps: boolean; hitboxes: boolean; particles: boolean; spin: '90' | 'gd' };
   songs: Record<string, SongSetting>;      // custom song settings per level id (audio data lives in IndexedDB)
   custom: Record<string, LevelData>;       // editor levels
   stats: { attempts: number; jumps: number; completed: number };
@@ -18,7 +18,7 @@ const KEY = 'quadrapulse-save-v1';
 export function defaultSave(): SaveData {
   return {
     version: 1, levels: {}, icon: { shape: 0, c1: '#7dff3a', c2: '#3af2ff', glow: true },
-    settings: { music: 0.8, sfx: 0.8, fps: false, hitboxes: false, particles: true },
+    settings: { music: 0.8, sfx: 0.8, fps: false, hitboxes: false, particles: true, spin: '90' },
     songs: {}, custom: {}, stats: { attempts: 0, jumps: 0, completed: 0 }
   };
 }

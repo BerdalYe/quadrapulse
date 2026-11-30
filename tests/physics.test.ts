@@ -334,3 +334,19 @@ describe('determinism', () => {
     expect(a).toEqual(b);
   });
 });
+
+describe('cube spin setting', () => {
+  it('90-degree mode turns the cube a quarter turn per normal jump and lands flat', () => {
+    Sim.spin = 0.5;
+    try {
+      const s = sim();
+      run(s, 200, tap());
+      expect(Math.abs(s.players[0].rot)).toBe(90);
+    } finally { Sim.spin = 1; }
+  });
+  it('GD mode turns ~180 degrees per normal jump', () => {
+    const s = sim();
+    run(s, 200, tap());
+    expect(Math.abs(s.players[0].rot)).toBe(180);
+  });
+});

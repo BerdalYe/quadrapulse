@@ -4,6 +4,7 @@ import { app } from '../app';
 import { LEVELS } from '../levels';
 import type { LevelData } from '../levels/types';
 import { Play, type RunStats } from '../game/play';
+import { Sim } from '../engine/sim';
 import { save, persist, progress, exportSave, importSave, putSong, getSong, delSong, defaultSave } from '../save/save';
 import { audio } from '../audio/audio';
 import { input } from '../input/input';
@@ -16,6 +17,7 @@ const MENU_SONG = { bpm: 128, root: 53, seed: 5, prog: [0, 5, 3, 4], lead: 'tria
 const COLORS = ['#7dff3a', '#3af2ff', '#ff5ad1', '#ffe23c', '#ff8a2a', '#ff3c3c', '#a35aff', '#3c7dff', '#ffffff', '#20e0a0', '#ffb4e6', '#9cff9c', '#ffd27a', '#5a5a7a', '#202030', '#00b0ff'];
 
 function allLevels(): LevelData[] { return [...LEVELS, ...Object.values(save.custom)]; }
+export function applySpin() { Sim.spin = save.settings.spin === 'gd' ? 1 : 0.5; }
 function setTheme() { document.documentElement.style.setProperty('--c1', save.icon.c1); document.documentElement.style.setProperty('--c2', save.icon.c2); }
 
 // ---------------------------------------------------------------- attract mode behind the menus
@@ -211,11 +213,14 @@ export function showSettings(back: () => void) {
     h('div', { class: 'panel col', style: { maxWidth: '460px' } },
       vol('Music volume', 'music'), vol('SFX volume', 'sfx'),
       tog('Show FPS', 'fps'), tog('Show hitboxes', 'hitboxes'), tog('Particles', 'particles'),
+      h('label', { class: 'opt' }, 'Cube spin per jump', h('select', { 'aria-label': 'Cube spin', onchange: (e: Event) => { s.spin = (e.target as HTMLSelectElement).value as '90' | 'gd'; applySpin(); persist(); } },
+        h('option', { value: '90', selected: s.spin === '90' }, '90° (one quarter turn)'),
+        h('option', { value: 'gd', selected: s.spin === 'gd' }, '≈180° (like GD 2.2)'))),
       h('div', { class: 'row', style: { marginTop: '8px' } },
         h('button', { class: 'btn small', onclick: () => { download('quadrapulse-save.json', exportSave()); toast('Save exported'); } }, '⬇ Export save'),
         h('button', { class: 'btn small', onclick: async () => {
           const f = await pickFile('.json,application/json'); if (!f) return;
-          try { importSave(await f.text()); audio.setVolumes(save.settings.music, save.settings.sfx); setTheme(); toast('Save imported'); showSettings(back); }
+          try { importSave(await f.text()); applySpin(); audio.setVolumes(save.settings.music, save.settings.sfx); setTheme(); toast('Save imported'); showSettings(back); }
           catch (e) { toast('Import failed: ' + (e as Error).message); }
         } }, '⬆ Import save'),
         h('button', { class: 'btn red small', onclick: () => {

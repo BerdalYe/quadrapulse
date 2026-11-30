@@ -42,6 +42,11 @@ export function easy(): LevelData {
   colors(L, 128, 'blue', false);
   L.portal(128, 'm_cube', 45); L.speed(128, 0);
   events(L, 130, 2, ['s', '.', 'k2', '.', 's', '.']);
+  // decoration: a row of floating blocks slides down into view (move trigger), another fades out (alpha trigger)
+  for (let i = 0; i < 8; i++) { L.add('b', Math.round(L.X(131) / 30) * 30 + 15 + i * 60, 255, { g: [1] }); L.add('deco', Math.round(L.X(134) / 30) * 30 + 15 + i * 60, 200, { g: [2] }); }
+  L.add('tr_move', L.X(129), 360, { tg: 1, dx: 0, dy: -75, dur: 1.2, ease: 'out' });
+  L.add('tr_alpha', L.X(136), 360, { tg: 2, op: 0, dur: 1.5 });
+  L.add('tr_alpha', L.X(136), 380, { tg: 1, op: 0.3, dur: 1.5 });
   return L.build({
     id: 'neon-meadow', name: 'Neon Meadow', difficulty: 'Easy', stars: 2, endBeat: 146,
     colors: { bg: C.blue[0], gr: C.blue[1] },
