@@ -1,0 +1,62 @@
+{
+  "name": "quadrapulse-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "QuadraPulse desktop app (Electron wrapper around the web build)",
+  "main": "main.cjs",
+  "author": "QuadraPulse",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.quadrapulse",
+    "productName": "QuadraPulse",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      {
+        "from": "../dist",
+        "to": "app",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Game"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.games"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "BerdalYe",
+        "repo": "quadrapulse"
+      }
+    ],
+    "icon": "../public/icons/icon-512.png"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BerdalYe/quadrapulse.git"
+  }
+}
