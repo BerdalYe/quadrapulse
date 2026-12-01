@@ -7,7 +7,8 @@ export interface SaveData {
   version: 1;
   levels: Record<string, LevelProgress>;
   icon: { shape: number; c1: string; c2: string; glow: boolean; trail: string; death: string };
-  settings: { music: number; sfx: number; fps: boolean; hitboxes: boolean; particles: boolean; spin: '90' | 'gd'; lowDetail: boolean };
+  settings: { music: number; sfx: number; fps: boolean; hitboxes: boolean; particles: boolean; spin: '90' | 'gd'; lowDetail: boolean;
+    decimals: boolean; hideAttempts: boolean; hidePracticeBtns: boolean; noShake: boolean; deathFx: boolean; autoCheckpoints: boolean; musicOffsetMs: number };
   songs: Record<string, SongSetting>;      // custom song settings per level id (audio data lives in IndexedDB)
   custom: Record<string, LevelData>;       // editor levels
   stats: { attempts: number; jumps: number; completed: number; practiceClears: number; editorSaves: number; closeCalls: number; firstTry: number; deaths: number; playTime: number };
@@ -19,7 +20,8 @@ const KEY = 'quadrapulse-save-v1';
 export function defaultSave(): SaveData {
   return {
     version: 1, levels: {}, icon: { shape: 0, c1: '#7dff3a', c2: '#3af2ff', glow: true, trail: 'ribbon', death: 'shatter' },
-    settings: { music: 0.8, sfx: 0.8, fps: false, hitboxes: false, particles: true, spin: '90', lowDetail: false },
+    settings: { music: 0.8, sfx: 0.8, fps: false, hitboxes: false, particles: true, spin: '90', lowDetail: false,
+      decimals: false, hideAttempts: false, hidePracticeBtns: false, noShake: false, deathFx: true, autoCheckpoints: false, musicOffsetMs: 0 },
     songs: {}, custom: {}, achievements: {}, stats: { attempts: 0, jumps: 0, completed: 0, practiceClears: 0, editorSaves: 0, closeCalls: 0, firstTry: 0, deaths: 0, playTime: 0 }
   };
 }

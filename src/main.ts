@@ -1,3 +1,4 @@
+import '@fontsource/lilita-one/400.css';
 import './style.css';
 import { app } from './app';
 import { input } from './input/input';

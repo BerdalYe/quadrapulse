@@ -71,11 +71,14 @@ Main menu → **🛠 Editor**. Pick a category (Blocks, Hazards, Orbs, Pads, Por
 In level select, press **♪ Song** on any level and pick an .mp3 or .ogg. Set its **BPM** (drives the beat pulse) and **offset** (song time when the level starts). The file stays on your device (IndexedDB).
 
 ### Settings and saves
-Music and SFX volume, show FPS, show hitboxes, particles, and cube spin (90° per jump, or ≈180° like GD). Progress, icons and settings are saved in localStorage. **Export / Import save** in Settings moves them between devices.
+* **Display:** music and SFX volume, show FPS, show hitboxes, particles, low detail, percentage decimals, hide attempt text, disable screen shake, death effect.
+* **Practice:** auto-checkpoints, hide practice buttons.
+* **Audio and feel:** a global music offset (ms) and cube spin (90° per jump, or ≈180° like GD). Progress, icons and settings are saved in localStorage. **Export / Import save** in Settings moves them between devices.
 
 ## Under the hood
 * `docs/RESEARCH.md`: the GD 2.2 physics research (speeds, gravity, every mode, orb, pad, portal, hitboxes) with sources.
 * `docs/PLAN.md`: tech stack choice, folder structure and milestones.
+* `docs/GAP-ANALYSIS.md`: what Geometry Dash has that QuadraPulse doesn't yet (looks, menus, settings, triggers, objects), from studying reference screenshots and the wiki's lists.
 * `src/engine/`: deterministic 240 Hz physics (`sim.ts`), the object table, and the bot (`solver.ts`). There is no DOM in this folder. The browser, Vitest and the bot all run the same code.
 * Rendering only interpolates between the last two physics states, so the game plays identically at 60 Hz, 144 Hz or with frame drops (tested in `tests/loop.test.ts`).
 * **Beatability proof:** `tests/bot.test.ts` covers every level:

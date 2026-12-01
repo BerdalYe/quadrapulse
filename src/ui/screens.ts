@@ -1,5 +1,6 @@
 // Menus: main menu, level select, icon kit, achievements, stats, settings, song dialog, pause, results, HUD, toasts.
 import { h, clearUI, ui, toast, download, pickFile, fmtTime } from './dom';
+import { icon } from './svg';
 import { app } from '../app';
 import { LEVELS, solutionFor } from '../levels';
 import type { LevelData } from '../levels/types';
@@ -18,7 +19,10 @@ const MENU_SONG = { bpm: 128, root: 53, seed: 5, prog: [0, 5, 3, 4], lead: 'tria
 function allLevels(): LevelData[] { return [...LEVELS, ...Object.values(save.custom)]; }
 export function applySpin() { Sim.spin = save.settings.spin === 'gd' ? 1 : 0.5; }
 function setTheme() { document.documentElement.style.setProperty('--c1', save.icon.c1); document.documentElement.style.setProperty('--c2', save.icon.c2); }
-const back = (f: () => void) => h('button', { class: 'btn gray', onclick: () => { audio.click(); f(); } }, '← Back');
+const back = (f: () => void) => h('button', { class: 'btn round back-btn', 'aria-label': 'Back', title: 'Back (Esc)', onclick: () => { audio.click(); f(); } }, icon('back'));
+const tile = (ico: string, label: string, color: string, f: () => void, id?: string) =>
+  h('button', { class: 'tile ' + color, 'aria-label': label, id, onclick: f }, icon(ico), h('span', {}, label));
+const roundBtn = (ico: string, label: string, f: () => void) => h('button', { class: 'btn round big-round', 'aria-label': label, title: label, onclick: f }, icon(ico));
 
 // ---------------------------------------------------------------- toasts for achievements
 app.achieved = list => {
@@ -59,16 +63,17 @@ export function showMenu() {
   clearUI();
   const nav = (f: () => void) => () => { audio.click(); startMusic(); f(); };
   ui().append(h('div', { class: 'screen menu', onpointerdown: startMusic },
-    h('div', { class: 'corner-l' }, totalsPill()),
-    h('h1', { class: 'title logo' }, 'QUADRA', h('span', {}, 'PULSE')),
+    h('div', { class: 'corner-r' }, totalsPill()),
+    h('h1', { class: 'title logo' }, 'QUADRAPULSE'),
     h('div', { class: 'subtitle' }, 'Jump, fly and flip to the beat'),
-    h('div', { class: 'row' }, h('button', { class: 'btn green big pulse-btn', id: 'play-btn', onclick: nav(showLevels) }, '▶ Play')),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn pink', onclick: nav(showIcons) }, '🎨 Icon kit'),
-      h('button', { class: 'btn orange', onclick: nav(() => app.openEditor(null)) }, '🛠 Editor'),
-      h('button', { class: 'btn', onclick: nav(showAchievements) }, '🏆 Achievements'),
-      h('button', { class: 'btn', onclick: nav(showStats) }, '📊 Stats'),
-      h('button', { class: 'btn gray', onclick: nav(() => showSettings(showMenu)) }, '⚙')),
+    h('div', { class: 'main-row' },
+      tile('kit', 'Icon kit', 'pink', nav(showIcons)),
+      h('button', { class: 'play-big', id: 'play-btn', 'aria-label': 'Play', onclick: nav(showLevels) }, icon('play')),
+      tile('tools', 'Editor', 'orange', nav(() => app.openEditor(null)))),
+    h('div', { class: 'row round-row' },
+      roundBtn('trophy', 'Achievements', nav(showAchievements)),
+      roundBtn('stats', 'Stats', nav(showStats)),
+      roundBtn('gear', 'Settings', nav(() => showSettings(showMenu)))),
     h('div', { class: 'small-note' }, 'Space / ↑ / W / click / tap / gamepad A to jump · Esc to pause · Z/X checkpoints in practice')
   ));
 }
@@ -145,12 +150,12 @@ export function showLevels() {
   const go = (d: number) => { audio.click(); levelPage = (levelPage + d + levels.length) % levels.length; showLevels(); };
   const dots = h('div', { class: 'dots' }, ...levels.map((l, i) => h('span', { class: 'dot' + (i === levelPage ? ' on' : '') + (progress(l.id).completed ? ' done' : ''), style: { background: i === levelPage ? DIFF_COL[save.custom[l.id] ? 'Custom' : l.difficulty] : '' }, onclick: () => { levelPage = i; showLevels(); } })));
   const scr = h('div', { class: 'screen dim levels' },
-    h('div', { class: 'corner-l' }, totalsPill()),
-    h('h2', {}, 'Select a level'),
+    h('div', { class: 'corner-r' }, totalsPill()),
+    h('h2', { class: 'gold' }, 'Select a level'),
     h('div', { class: 'row', style: { flexWrap: 'nowrap', width: '100%', justifyContent: 'center' } },
-      h('button', { class: 'btn round', 'aria-label': 'Previous level', onclick: () => go(-1) }, '◀'),
+      h('button', { class: 'btn round big-round', 'aria-label': 'Previous level', onclick: () => go(-1) }, icon('prev')),
       card,
-      h('button', { class: 'btn round', 'aria-label': 'Next level', onclick: () => go(1) }, '▶')),
+      h('button', { class: 'btn round big-round', 'aria-label': 'Next level', onclick: () => go(1) }, icon('next'))),
     dots,
     back(showMenu));
   // keyboard and swipe navigation
@@ -196,7 +201,7 @@ export function showHud() {
   const stop = (e: Event) => e.stopPropagation();
   ui().append(h('div', {},
     h('button', { class: 'btn round hud-pause', 'aria-label': 'Pause', onclick: (e: Event) => { e.stopPropagation(); showPause(); } }, '❚❚'),
-    p.practice ? h('div', { class: 'hud-practice' },
+    p.practice && !save.settings.hidePracticeBtns ? h('div', { class: 'hud-practice' },
       h('button', { class: 'btn green round', title: 'Place checkpoint (Z)', 'aria-label': 'Place checkpoint', ontouchstart: stop, onmousedown: stop, onclick: () => p.placeCheckpoint() }, '◆'),
       h('button', { class: 'btn red round', title: 'Remove checkpoint (X)', 'aria-label': 'Remove checkpoint', ontouchstart: stop, onmousedown: stop, onclick: () => p.removeCheckpoint() }, '✕')) : null));
 }
@@ -211,16 +216,15 @@ export function showPause() {
       save.settings[key] = +(e.target as HTMLInputElement).value; audio.setVolumes(save.settings.music, save.settings.sfx); persist(); } }));
   const pr = progress(p.level.id);
   ui().append(h('div', { class: 'screen dim' },
-    h('div', { class: 'panel col pop', style: { maxWidth: '420px' } },
-      h('h2', { style: { textAlign: 'center' } }, p.level.name),
+    h('div', { class: 'panel col pop pause-panel', style: { maxWidth: '440px' } },
+      h('h2', { class: 'gold', style: { textAlign: 'center' } }, p.level.name),
       h('div', { class: 'label' }, 'Normal'), h('div', { class: 'bar' }, h('i', { style: { width: pr.best + '%' } }), h('b', {}, pr.best + '%')),
       h('div', { class: 'label' }, 'Practice'), h('div', { class: 'bar practice' }, h('i', { style: { width: pr.practice + '%' } }), h('b', {}, pr.practice + '%')),
-      h('button', { class: 'btn green big', id: 'resume', onclick: () => { input.enabled = true; showHud(); p.resume(); } }, '▶ Resume'),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: () => { input.enabled = true; showHud(); p.restart(); } }, '↻ Restart'),
-        h('button', { class: 'btn pink', onclick: () => { input.enabled = true; p.setPractice(!p.practice); showHud(); } }, p.practice ? 'Exit practice' : '◆ Practice')),
-      vol('Music', 'music'), vol('SFX', 'sfx'),
-      h('button', { class: 'btn gray', onclick: () => { audio.stop(); app.play = null; app.exitPlay?.(); } }, '⟵ Exit level'))));
+      h('button', { class: 'btn green pill', id: 'resume', onclick: () => { input.enabled = true; showHud(); p.resume(); } }, icon('play'), ' Resume'),
+      h('button', { class: 'btn green pill', onclick: () => { input.enabled = true; showHud(); p.restart(); } }, icon('restart'), ' Restart'),
+      h('button', { class: 'btn green pill', onclick: () => { input.enabled = true; p.setPractice(!p.practice); showHud(); } }, icon('practice'), p.practice ? ' Normal mode' : ' Practice mode'),
+      h('button', { class: 'btn green pill', onclick: () => { audio.stop(); app.play = null; app.exitPlay?.(); } }, icon('home'), ' Exit level'),
+      vol('Music', 'music'), vol('SFX', 'sfx'))));
 }
 
 // ---------------------------------------------------------------- results (count-up stats, coins, new best, stars)
@@ -242,7 +246,7 @@ export function showComplete(s: RunStats) {
   }));
   ui().append(h('div', { class: 'screen dim' },
     h('div', { class: 'panel col results', style: { maxWidth: '460px' } },
-      h('h2', { class: 'res-title', style: { color: s.practice ? '#5dff5d' : '#ffe23c' } }, s.practice ? 'Practice complete!' : 'Level complete!'),
+      h('h2', { class: 'res-title gold' + (s.practice ? ' green-t' : '') }, s.practice ? 'Practice complete!' : 'Level complete!'),
       h('div', { class: 'row', style: { gap: '10px' } }, faceCanvas(test ? 'Custom' : p.level.difficulty, 44), h('div', { style: { fontSize: '22px', fontWeight: '800' } }, p.level.name)),
       newBest ? h('div', { class: 'badge new-best' }, 'NEW BEST · 100%') : null,
       s.starsEarned ? h('div', { class: 'badge stars-earned' }, `+${s.starsEarned} ★`) : null,
@@ -307,8 +311,8 @@ export function showIcons() {
   }
   const tabBtn = (k: UnlockKind, label: string) => h('button', { class: 'btn small' + (kitTab === k ? ' green' : ' gray'), onclick: () => { kitTab = k; showIcons(); } }, label);
   ui().append(h('div', { class: 'screen dim' },
-    h('div', { class: 'corner-l' }, totalsPill()),
-    h('h2', {}, 'Icon kit'),
+    h('div', { class: 'corner-r' }, totalsPill()),
+    h('h2', { class: 'gold' }, 'Icon kit'),
     h('div', { class: 'panel col' },
       prev,
       h('div', { class: 'row' }, tabBtn('shape', 'Cubes'), tabBtn('color', 'Colours'), tabBtn('trail', 'Trails'), tabBtn('death', 'Death effects')),
@@ -331,7 +335,7 @@ export function showAchievements() {
       h('div', {}, h('b', {}, a.name), h('div', { class: 'label' }, a.desc), h('div', { class: 'label reward' }, rtxt)));
   }));
   ui().append(h('div', { class: 'screen dim' },
-    h('h2', {}, `Achievements ${Object.keys(save.achievements).length}/${ACHIEVEMENTS.length}`),
+    h('h2', { class: 'gold' }, `Achievements ${Object.keys(save.achievements).length}/${ACHIEVEMENTS.length}`),
     h('div', { class: 'panel' }, list), back(showMenu)));
 }
 
@@ -344,7 +348,7 @@ export function showStats() {
     return h('div', { class: 'stat small' }, h('span', {}, L.name), h('span', {}, `${p.best}% · `, coinSlots(p.coins || 0), ` · ${p.attempts} att.`));
   }));
   ui().append(h('div', { class: 'screen dim' },
-    h('h2', {}, 'Stats'),
+    h('h2', { class: 'gold' }, 'Stats'),
     h('div', { class: 'panel col', style: { maxWidth: '520px' } },
       row('Stars', `${s.stars} / ${maxStars()}`), row('Coins', `${s.coins} / ${maxCoins()}`),
       row('Levels completed', `${s.completed} / ${LEVELS.length}`), row('Achievements', `${Object.keys(save.achievements).length} / ${ACHIEVEMENTS.length}`),
@@ -359,16 +363,24 @@ export function showStats() {
 export function showSettings(backTo: () => void) {
   clearUI();
   const s = save.settings;
-  const tog = (label: string, key: 'fps' | 'hitboxes' | 'particles' | 'lowDetail') => h('label', { class: 'opt' }, label,
+  type BoolKey = 'fps' | 'hitboxes' | 'particles' | 'lowDetail' | 'decimals' | 'hideAttempts' | 'hidePracticeBtns' | 'noShake' | 'deathFx' | 'autoCheckpoints';
+  const tog = (label: string, key: BoolKey) => h('label', { class: 'opt' }, label,
     h('input', { type: 'checkbox', checked: s[key], onchange: (e: Event) => { s[key] = (e.target as HTMLInputElement).checked; persist(); } }));
   const vol = (label: string, key: 'music' | 'sfx') => h('label', { class: 'opt' }, label,
     h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: String(s[key]), 'aria-label': label,
       oninput: (e: Event) => { s[key] = +(e.target as HTMLInputElement).value; audio.setVolumes(s.music, s.sfx); persist(); } }));
   ui().append(h('div', { class: 'screen dim' },
-    h('h2', {}, 'Settings'),
+    h('h2', { class: 'gold' }, 'Settings'),
     h('div', { class: 'panel col', style: { maxWidth: '460px' } },
       vol('Music volume', 'music'), vol('SFX volume', 'sfx'),
+      h('div', { class: 'label' }, 'Display'),
       tog('Show FPS', 'fps'), tog('Show hitboxes', 'hitboxes'), tog('Particles', 'particles'), tog('Low detail (faster on old phones)', 'lowDetail'),
+      tog('Percentage decimals', 'decimals'), tog('Hide attempt text', 'hideAttempts'), tog('Disable screen shake', 'noShake'), tog('Death effect', 'deathFx'),
+      h('div', { class: 'label' }, 'Practice'),
+      tog('Auto-checkpoints', 'autoCheckpoints'), tog('Hide practice buttons', 'hidePracticeBtns'),
+      h('div', { class: 'label' }, 'Audio & feel'),
+      h('label', { class: 'opt' }, 'Music offset (ms)', h('input', { type: 'number', step: 5, min: -500, max: 500, value: String(s.musicOffsetMs || 0), 'aria-label': 'Music offset',
+        onchange: (e: Event) => { s.musicOffsetMs = Math.max(-500, Math.min(500, +(e.target as HTMLInputElement).value || 0)); persist(); } })),
       h('label', { class: 'opt' }, 'Cube spin per jump', h('select', { 'aria-label': 'Cube spin', onchange: (e: Event) => { s.spin = (e.target as HTMLSelectElement).value as '90' | 'gd'; applySpin(); persist(); } },
         h('option', { value: '90', selected: s.spin === '90' }, '90° (one quarter turn)'),
         h('option', { value: 'gd', selected: s.spin === 'gd' }, '≈180° (like GD 2.2)'))),
@@ -383,6 +395,7 @@ export function showSettings(backTo: () => void) {
           if (!confirm('Reset all progress, icons and settings? Editor levels are kept.')) return;
           const keep = save.custom; importSave(JSON.stringify({ ...defaultSave(), custom: keep })); setTheme(); toast('Progress reset'); showSettings(backTo);
         } }, 'Reset progress')),
+      h('div', { class: 'small-note' }, 'Controls: Space / ↑ / W / click / tap / gamepad A to jump · Esc or P to pause · R restart · Z/X (or RB/LB) place/remove checkpoints in practice.'),
       h('div', { class: 'small-note' }, 'Your save lives in this browser (localStorage). Export it to back it up or move it to another device.')),
     back(backTo)));
 }

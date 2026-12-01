@@ -88,7 +88,7 @@ export class Play {
     this.attemptX = p.x + (this.attempt === 1 && !this.opts.start?.x ? 900 : 170); this.attemptY = Math.max(140, p.y + 110);
     if (first || !this.camInit) { this.snapCamera(); }
     input.clearQueue();
-    if (!this.opts.demo) audio.play(this.level.song, this.songOffset(this.sim), this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
+    if (!this.opts.demo) audio.play(this.level.song, this.songOffset(this.sim) + (save.settings.musicOffsetMs || 0) / 1000, this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
   }
 
   private demoInput(): boolean {
@@ -130,7 +130,7 @@ export class Play {
   resume() {
     if (this.state !== 'paused') return;
     this.state = 'play'; this.acc = 0; input.clearQueue();
-    audio.play(this.level.song, this.songOffset(this.sim), this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
+    audio.play(this.level.song, this.songOffset(this.sim) + (save.settings.musicOffsetMs || 0) / 1000, this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
   }
 
   private recordProgress(pct: number) {
@@ -143,8 +143,9 @@ export class Play {
 
   private die() {
     this.state = 'dead'; this.deathT = 0;
-    for (const q of this.sim.players) this.world.explode(q, save.icon, SPEEDS[this.sim.speed], this.opts.demo ? 'shatter' : save.icon.death);
-    this.shake = 1; this.flash = 0.18;
+    if (save.settings.deathFx !== false || this.opts.demo) for (const q of this.sim.players) this.world.explode(q, save.icon, SPEEDS[this.sim.speed], this.opts.demo ? 'shatter' : save.icon.death);
+    if (!save.settings.noShake) this.shake = 1;
+    this.flash = 0.18;
     if (this.opts.demo) return;
     audio.stop(); audio.death();
     const pct = Math.floor(this.sim.progress() * 100);
@@ -197,6 +198,11 @@ export class Play {
       if (!this.opts.demo && !this.opts.testMode) save.stats.playTime = (save.stats.playTime || 0) + dt;
       this.acc = advance(this.sim, this.acc, dt, () => (this.opts.demo ? this.demoInput() : input.consume()));
       this.handleEvents();
+      if (this.practice && save.settings.autoCheckpoints && !this.sim.dead && !this.sim.done) {
+        const p0 = this.sim.players[0];
+        const lastT = this.checkpoints.length ? this.checkpoints[this.checkpoints.length - 1].t : -1e9;
+        if (this.sim.t - lastT > 240 * 2.5 && (p0.ground || p0.ceil != null)) { this.checkpoints.push(this.sim.clone()); if (this.checkpoints.length > 60) this.checkpoints.shift(); }
+      }
       const nj = this.sim.jumps - this.lastJumps;
       if (nj > 0) { this.jumps += nj; if (!this.opts.testMode && !this.opts.demo) { progress(this.level.id).jumps += nj; save.stats.jumps += nj; } }
       this.lastJumps = this.sim.jumps;
@@ -249,7 +255,7 @@ export class Play {
           fx.flash(e.x + 10, e.y, col, 70, 0.3, 20, 0.8);
           fx.ring(e.x + 10, e.y, col, 75, 0.4, 4, 10, 1.6);
           fx.sparks(e.x + 10, e.y, col, 16, 260, { life: 0.4, size: 7 });
-          if ((e.extra as string).startsWith('m_')) { this.punch = 1; this.flash = Math.max(this.flash, 0.12); }
+          if ((e.extra as string).startsWith('m_')) { if (!save.settings.noShake) this.punch = 1; this.flash = Math.max(this.flash, 0.12); }
           if ((e.extra as string).startsWith('g_')) this.world.streakUntil[e.pi] = this.world.clock + 0.4;
           break;
         }
@@ -389,7 +395,7 @@ export class Play {
         c.strokeText(sub, nx, ny + 32 * v.scale / 1.6); c.fillStyle = '#ffe23c'; c.fillText(sub, nx, ny + 32 * v.scale / 1.6);
       }
     }
-    if (ax > -400 && ax < W + 400 && !this.opts.demo && this.state !== 'done') {
+    if (ax > -400 && ax < W + 400 && !this.opts.demo && this.state !== 'done' && !save.settings.hideAttempts) {
       c.font = `bold ${Math.round(28 * v.scale / 1.6)}px "Trebuchet MS", system-ui, sans-serif`;
       c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 5; c.strokeStyle = '#000'; c.fillStyle = '#fff';
       const txt = (this.practice ? 'Practice · ' : '') + 'Attempt ' + this.attempt;
@@ -404,7 +410,7 @@ export class Play {
     c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.strokeRect(bx - 2, by - 2, bw + 4, 14);
     c.font = 'bold 14px "Trebuchet MS", system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
     c.lineWidth = 3; c.strokeStyle = '#000'; c.fillStyle = '#fff';
-    const pt = Math.floor(pct * 100) + '%';
+    const pt = (save.settings.decimals ? (Math.floor(pct * 10000) / 100).toFixed(2) : String(Math.floor(pct * 100))) + '%';
     c.strokeText(pt, bx + bw + 10, by + 5); c.fillText(pt, bx + bw + 10, by + 5);
     // coins collected this run (top-left of the bar)
     if (this.C.coinIds.length) {

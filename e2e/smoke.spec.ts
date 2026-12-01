@@ -77,18 +77,18 @@ test('the bot beats a level in the real game loop', async ({ page }) => {
 test('icons, settings, editor test-play and level complete screen', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/');
-  await page.getByRole('button', { name: '🎨 Icon kit' }).click();
+  await page.getByRole('button', { name: 'Icon kit' }).click();
   await page.getByRole('button', { name: 'Colours' }).click();
   await page.getByRole('button', { name: '#ff5ad1', exact: true }).first().click();
-  await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: '⚙', exact: true }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Show FPS').check().catch(async () => { await page.locator('label:has-text("Show FPS") input').check(); });
-  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('quadrapulse-save-v1') || '{}'));
   expect(saved.icon.c1).toBe('#ff5ad1');
   // editor: empty level -> test -> completes -> complete panel
   page.on('dialog', d => d.accept());
-  await page.getByRole('button', { name: '🛠 Editor' }).click();
+  await page.getByRole('button', { name: 'Editor' }).click();
   await page.click('#ed-test');
   await expect(page.locator('#replay')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('.panel')).toContainText('Attempts');
@@ -124,11 +124,11 @@ test('ten levels, achievements and stats screens', async ({ page }) => {
   await page.click('#play-btn');
   await expect(page.locator('.dots .dot')).toHaveCount(10);
   await expect(page.locator('.level-card .coins.big .cslot')).toHaveCount(3);
-  await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: '🏆 Achievements' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Achievements' }).click();
   await expect(page.locator('.ach')).toHaveCount(20);
-  await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: '📊 Stats' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Stats' }).click();
   await expect(page.locator('.panel')).toContainText('Coins');
   expect(errors).toEqual([]);
 });
