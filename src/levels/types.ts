@@ -41,6 +41,7 @@ export interface LevelData {
   startMode?: Mode;
   startSpeed?: number;
   colors: { bg: RGB; gr: RGB; line?: RGB; obj?: RGB };
+  theme?: string;      // visual theme id (see src/render/themes.ts)
   endX: number;
   objs: LObj[];
 }

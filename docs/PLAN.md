@@ -42,3 +42,17 @@ public/          manifest, icons, service worker template
 6. UI: menu, level select, pause, icon customizer, settings, save export/import.
 7. Level editor: grid, all objects and triggers, start-anywhere test play, JSON save/load.
 8. PWA offline, desktop build, Playwright smoke test, README.
+
+## Phase 2 roadmap (after the first review)
+The game already plays like GD 2.2. Phase 2 closes the gap in looks, content and reasons to replay. Guardrail: match GD's *quality and feel*, never its levels, art, names or music.
+
+| # | Milestone | Status |
+|---|---|---|
+| 1 | Design research: pacing, decoration, retention (`docs/DESIGN-RESEARCH.md`) | done |
+| 2 | **Visual pass**: per-level themes (background art, ground, block style), decoration layer, beat-synced glow and sparks, drop camera punch, intro structures, menu overlap fix | first slice done |
+| 3 | Progression: 3 bot-verified coins per level, stars/coins unlock icons, colours and trails, achievements, stats screen | next |
+| 4 | Menus: themed level select, results screen with "new best", grouped editor toolbar | |
+| 5 | **Music upgrade** (moved before levels): fuller arrangements in the synth, or CC0 / royalty-free tracks with licences recorded in the repo | |
+| 6 | More levels: about 10 on a clear difficulty curve. The generator lays the beat skeleton, then each level gets a hand pass in the editor, and the bot gate stays | |
+
+Why music comes before levels: every level is cut to its song's drops. Writing 7 new levels against placeholder songs would mean re-syncing them all later.

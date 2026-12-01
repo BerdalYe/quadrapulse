@@ -243,12 +243,58 @@ export class Builder {
     }
   }
 
-  build(meta: { id: string; name: string; difficulty: string; stars: number; song: SongSpec; colors: LevelData['colors']; endBeat: number }): LevelData {
+  // ---------------- decoration (never collides; see docs/DESIGN-RESEARCH.md) ----------------
+  private rnd(n: number, k: number) { let h = (Math.imul(n | 0, 374761393) + Math.imul(k | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  /** intro: floating background structures with chains and light beams, plus sparkles */
+  decoIntro(b0: number, b1: number) {
+    const x0 = this.X(b0), x1 = this.X(b1);
+    let i = 0;
+    for (let x = snap30(x0 + 90); x < x1 - 60; x += 150 + Math.floor(this.rnd(x, 1) * 3) * 30, i++) {
+      const w = 2 + Math.floor(this.rnd(x, 2) * 3), yb = 195 + Math.floor(this.rnd(x, 3) * 3) * 30;
+      for (let k = 0; k < w; k++) { this.add('bgb', x + k * 30 + 15, yb + 15); this.add('bgb', x + k * 30 + 15, yb + 45); }
+      this.add('d_chain', x + 15, yb - 20);
+      if (w > 2) this.add('d_chain', x + (w - 1) * 30 + 15, yb - 20);
+      this.add('d_light', x + w * 15, yb - 15);
+      this.add('d_star', x + w * 15 + 60, 150 + this.rnd(x, 4) * 40);
+    }
+  }
+  /** floating shapes above the jump zone of cube/robot sections, one every `every` beats */
+  decoAir(b0: number, b1: number, kinds = ['d_ring', 'd_dia', 'deco', 'd_star'], every = 1) {
+    for (let b = b0; b < b1; b += every) {
+      const x = this.X(b + 0.5);
+      const k = kinds[Math.floor(this.rnd(Math.round(x), 5) * kinds.length)];
+      this.add(k, x, 175 + Math.floor(this.rnd(Math.round(x), 6) * 4) * 25);
+    }
+  }
+  /** sparkles drifting through a flying corridor (half-way between beats, small and translucent) */
+  decoCorridor(b0: number, b1: number, every = 2) {
+    for (let b = b0; b < b1; b += every) {
+      const x = this.X(b + every / 2);
+      this.add('d_star', x, 60 + Math.floor(this.rnd(Math.round(x), 7) * 7) * 30);
+    }
+  }
+  /** surface details on exposed block tops + chevrons leading into mode portals */
+  autoDecorate() {
+    const cells = new Set<string>();
+    for (const o of this.objs) cells.add(Math.round(o.x) + ',' + Math.round(o.y));
+    const add: LObj[] = [];
+    for (const o of this.objs) {
+      if (o.t === 'b' && !cells.has(Math.round(o.x) + ',' + Math.round(o.y + 30)) && this.rnd(Math.round(o.x), Math.round(o.y)) < 0.5)
+        add.push({ t: 'd_tuft', x: o.x, y: o.y + 30 });
+      if (o.t.startsWith('m_')) {
+        add.push({ t: 'd_arrow', x: Math.round(o.x - 95), y: o.y }, { t: 'd_arrow', x: Math.round(o.x - 65), y: o.y });
+      }
+    }
+    this.objs.push(...add);
+  }
+
+  build(meta: { id: string; name: string; difficulty: string; stars: number; song: SongSpec; colors: LevelData['colors']; endBeat: number; theme?: string }): LevelData {
     this.setH(this.X(meta.endBeat), 0);
+    this.autoDecorate();
     const endX = Math.round(this.X(meta.endBeat));
     this.objs.sort((a, b) => a.x - b.x || a.y - b.y);
     return { id: meta.id, name: meta.name, difficulty: meta.difficulty, stars: meta.stars, song: meta.song,
-      startMode: 'cube', startSpeed: this.segs[0].s, colors: meta.colors, endX, objs: this.objs };
+      startMode: 'cube', startSpeed: this.segs[0].s, colors: meta.colors, theme: meta.theme, endX, objs: this.objs };
   }
 }
 

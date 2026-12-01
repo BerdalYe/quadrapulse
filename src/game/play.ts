@@ -34,6 +34,8 @@ export class Play {
   camX = 0; camY = -90; camInit = false;
   fps = 0; private fpsAcc = 0; private fpsN = 0;
   bestThisSession = 0;
+  lastBeat = -1;
+  punch = 0;
   attemptX = 0; attemptY = 140;
   onComplete: ((s: RunStats) => void) | null = null;
   private lastJumps = 0;
@@ -70,7 +72,7 @@ export class Play {
       persist();
     }
     const p = this.sim.players[0];
-    this.attemptX = p.x + 170; this.attemptY = Math.max(140, p.y + 110);
+    this.attemptX = p.x + (this.attempt === 1 && !this.opts.start?.x ? 900 : 170); this.attemptY = Math.max(140, p.y + 110);
     if (first || !this.camInit) { this.snapCamera(); }
     input.clearQueue();
     if (!this.opts.demo) audio.play(this.level.song, this.songOffset(this.sim), this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
@@ -183,7 +185,10 @@ export class Play {
       switch (e.type) {
         case 'orb': this.world.ring(e.x, e.y, ORB_COL[e.extra as string] || '#fff', 45); break;
         case 'pad': this.world.ring(e.x, e.y - 12, ORB_COL[e.extra as string] || '#fff', 35); break;
-        case 'portal': this.world.ring(e.x, e.y, PORTAL_COL[e.extra as string] || '#fff', 60); break;
+        case 'portal':
+          this.world.ring(e.x, e.y, PORTAL_COL[e.extra as string] || '#fff', 60);
+          if ((e.extra as string).startsWith('m_')) this.punch = 1;
+          break;
         case 'land':
           if (save.settings.particles) for (let i = 0; i < 4; i++) this.world.particles.push({ x: e.x - 10, y: e.y - 14 * (this.sim.players[e.pi]?.flip ?? 1), vx: -40 - Math.random() * 60, vy: Math.random() * 40, life: 0, max: 0.3, size: 3, color: '#fff', kind: 0, g: -100 });
           break;
@@ -220,12 +225,20 @@ export class Play {
     this.camY += (tgt - this.camY) * k;
     this.camX = px - v0.viewW * 0.3;
     const v = makeView(W, H, dpr, this.camX, this.camY, !!sim.mirror);
+    // short camera punch on drops (max 3% zoom, centred on the player)
+    this.punch *= Math.exp(-rdt * 10);
+    if (this.punch > 0.01) {
+      const z = 1 + 0.03 * this.punch, cxw = px, cyw = this.camY + v.viewH / 2;
+      v.scale *= z; v.viewW /= z; v.viewH /= z;
+      v.camX = cxw - (cxw - v.camX) / z; v.camY = cyw - v.viewH / 2;
+    }
     const songT = this.songOffset(sim) + (this.state === 'play' ? alpha * DT : 0);
     const beatPos = songT * this.bpm / 60;
     const beat = Math.exp(-((beatPos % 1 + 1) % 1) * 5);
     const vs = visualState(this.level, this.C, sim);
     const W_ = this.world;
-    W_.drawBackground(c, v, vs, beat);
+    W_.lowDetail = save.settings.lowDetail;
+    W_.drawBackground(c, v, vs, beat, songT);
     W_.worldTf(c, v);
     // ground / ceiling slide in and out
     const floorT = sim.dual ? Math.min(...sim.players.map(q => q.floor)) : p.floor;
@@ -236,7 +249,10 @@ export class Play {
     else W_.visCeil = W_.visCeil == null ? v.camY + v.viewH + 60 : W_.visCeil + (ceilT - W_.visCeil) * kk;
     W_.drawObjects(c, v, sim, vs, beat, songT, false);
     W_.drawEnd(c, v, this.C.endX);
-    W_.drawGround(c, v, vs, W_.visFloor, W_.visCeil);
+    W_.drawGround(c, v, vs, W_.visFloor, W_.visCeil, beat);
+    // sparks on every beat while playing
+    const bi = Math.floor(beatPos);
+    if (bi !== this.lastBeat) { if (this.state === 'play' && save.settings.particles && !save.settings.lowDetail && bi > this.lastBeat) W_.beatSparks(v, vs, W_.visFloor); this.lastBeat = bi; }
     // checkpoints
     if (this.practice) for (const cp of this.checkpoints) {
       const q = cp.players[0];
@@ -249,6 +265,18 @@ export class Play {
     // ---- screen-space HUD
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const [ax, ay] = W_.toScreen(v, this.attemptX, this.attemptY);
+    if (this.attempt === 1 && !this.opts.demo && !this.opts.start?.x) {
+      const [nx, ny] = W_.toScreen(v, 420, 230);
+      if (nx > -600 && nx < W + 600) {
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.font = `900 ${Math.round(40 * v.scale / 1.6)}px "Trebuchet MS", system-ui, sans-serif`;
+        c.lineWidth = 7; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.fillStyle = '#fff';
+        c.strokeText(this.level.name, nx, ny); c.fillText(this.level.name, nx, ny);
+        c.font = `bold ${Math.round(16 * v.scale / 1.6)}px "Trebuchet MS", system-ui, sans-serif`; c.lineWidth = 4;
+        const sub = `${this.level.difficulty} · ${this.level.song.bpm} BPM`;
+        c.strokeText(sub, nx, ny + 32 * v.scale / 1.6); c.fillStyle = '#ffe23c'; c.fillText(sub, nx, ny + 32 * v.scale / 1.6);
+      }
+    }
     if (ax > -400 && ax < W + 400 && !this.opts.demo) {
       c.font = `bold ${Math.round(28 * v.scale / 1.6)}px "Trebuchet MS", system-ui, sans-serif`;
       c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 5; c.strokeStyle = '#000'; c.fillStyle = '#fff';

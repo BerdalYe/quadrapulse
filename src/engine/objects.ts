@@ -33,7 +33,15 @@ export const DEF: Record<string, ObjDef> = {
   spd0: P('Speed 0.5x', 36, 100), spd1: P('Speed 1x', 36, 100), spd2: P('Speed 2x', 36, 100),
   spd3: P('Speed 3x', 36, 100), spd4: P('Speed 4x', 36, 100),
   tr_color: T('Color trigger'), tr_move: T('Move trigger'), tr_pulse: T('Pulse trigger'), tr_alpha: T('Alpha trigger'),
-  deco: { k: 'deco', name: 'Decoration', cat: 'Blocks' }
+  deco: { k: 'deco', name: 'Spinning square', cat: 'Deco' },
+  d_ring: { k: 'deco', name: 'Ring', cat: 'Deco' },
+  d_dia: { k: 'deco', name: 'Diamond', cat: 'Deco' },
+  d_star: { k: 'deco', name: 'Sparkle', cat: 'Deco' },
+  d_arrow: { k: 'deco', name: 'Chevrons', cat: 'Deco' },
+  d_chain: { k: 'deco', name: 'Hanging chain', cat: 'Deco' },
+  d_light: { k: 'deco', name: 'Light beam', cat: 'Deco' },
+  d_tuft: { k: 'deco', name: 'Surface detail', cat: 'Deco' },
+  bgb: { k: 'deco', name: 'Background block', cat: 'Deco' }
 };
 
 /** Orb strength factors (times the cube jump velocity) per mode; d = default */

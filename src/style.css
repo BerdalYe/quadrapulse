@@ -71,3 +71,15 @@ input[type=number], input[type=text], select { font: inherit; font-size: 16px; p
 .ed-props label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
 .ed-props input { width: 100px; }
 .ed-info { font-size: 12px; opacity: .8; padding: 0 4px; }
+
+/* main menu: keep everything above the ground line of the attract-mode scene */
+.screen.menu { justify-content: flex-start; padding-top: max(16px, 9vh); padding-bottom: 30vh; }
+.small-note { background: rgba(0, 0, 0, .35); border-radius: 10px; padding: 6px 12px; text-shadow: 0 1px 0 #000; }
+@media (max-height: 520px) {
+  .screen.menu { padding-top: 10px; padding-bottom: 30vh; gap: 8px; }
+  .screen.menu .title { font-size: min(13vh, 9vw); }
+  .screen.menu .subtitle { margin: 0; font-size: 13px; }
+  .screen.menu .btn.big { font-size: 20px; padding: 9px 30px; }
+  .screen.menu .btn { font-size: 15px; padding: 8px 14px; }
+  .screen.menu .small-note { display: none; }
+}

@@ -6,13 +6,14 @@ import { DEF } from '../engine/objects';
 import { SPEEDS, MODES, SPEED_NAMES, type Mode } from '../engine/constants';
 import type { LevelData, LObj, RGB } from '../levels/types';
 import { World, visualState, PORTAL_COL, ORB_COL, type View } from '../render/renderer';
+import { THEME_IDS, THEME_NAMES } from '../render/themes';
 import { makeView } from '../game/play';
 import { LEVELS } from '../levels';
 import { save, persist } from '../save/save';
 import { showMenu, startLevel } from './screens';
 import { audio } from '../audio/audio';
 
-const CATS = ['Blocks', 'Hazards', 'Orbs', 'Pads', 'Portals', 'Triggers'];
+const CATS = ['Blocks', 'Hazards', 'Orbs', 'Pads', 'Portals', 'Triggers', 'Deco'];
 const hex = (c: RGB) => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 const rgb = (s: string): RGB => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
 
@@ -20,7 +21,7 @@ export function newLevel(): LevelData {
   return {
     id: 'custom-' + Date.now().toString(36), name: 'My Level', difficulty: 'Custom', stars: 1,
     song: JSON.parse(JSON.stringify(LEVELS[0].song)), startMode: 'cube', startSpeed: 1,
-    colors: { bg: [30, 40, 140], gr: [20, 25, 100], line: [255, 255, 255], obj: [255, 255, 255] }, endX: 900, objs: []
+    colors: { bg: [30, 40, 140], gr: [20, 25, 100], line: [255, 255, 255], obj: [255, 255, 255] }, theme: 'pulse', endX: 900, objs: []
   };
 }
 
@@ -275,6 +276,8 @@ export class Editor {
       h('label', { class: 'opt' }, 'Name', h('input', { type: 'text', value: L.name, style: { width: '200px' }, onchange: (e: Event) => { L.name = (e.target as HTMLInputElement).value || 'My Level'; } })),
       h('label', { class: 'opt' }, 'Song', h('select', { style: { width: '200px' }, onchange: (e: Event) => { L.song = JSON.parse(JSON.stringify(songs[+(e.target as HTMLSelectElement).value])); } },
         ...songs.map((s, i) => h('option', { value: i, selected: s.seed === L.song.seed }, `${LEVELS[i].name} theme (${s.bpm} BPM)`)))),
+      h('label', { class: 'opt' }, 'Theme', h('select', { style: { width: '200px' }, onchange: (e: Event) => { L.theme = (e.target as HTMLSelectElement).value; this.dirty = true; } },
+        ...THEME_IDS.map(t => h('option', { value: t, selected: (L.theme || 'pulse') === t }, THEME_NAMES[t])))),
       h('label', { class: 'opt' }, 'Start mode', h('select', { onchange: (e: Event) => { L.startMode = (e.target as HTMLSelectElement).value as Mode; this.testMode = L.startMode; } }, ...MODES.map(m => h('option', { value: m, selected: (L.startMode || 'cube') === m }, m)))),
       h('label', { class: 'opt' }, 'Start speed', h('select', { onchange: (e: Event) => { L.startSpeed = +(e.target as HTMLSelectElement).value; this.testSpeed = L.startSpeed; this.dirty = true; } }, ...SPEED_NAMES.map((n, i) => h('option', { value: i, selected: (L.startSpeed ?? 1) === i }, n)))),
       h('label', { class: 'opt' }, '"Test here" mode', h('select', { onchange: (e: Event) => { this.testMode = (e.target as HTMLSelectElement).value as Mode; } }, ...MODES.map(m => h('option', { value: m, selected: this.testMode === m }, m)))),
@@ -320,7 +323,7 @@ export class Editor {
   render(c: CanvasRenderingContext2D, W: number, H: number, dpr: number) {
     const v = this.view(); v.W = W; v.H = H; v.dpr = dpr;
     const vs = visualState(this.level, this.world.C, null);
-    this.world.drawBackground(c, v, vs, 0);
+    this.world.drawBackground(c, v, vs, 0, performance.now() / 1000);
     this.world.worldTf(c, v);
     // grid
     const x0 = Math.floor(v.camX / 30) * 30, y0 = Math.floor(v.camY / 30) * 30;
@@ -374,7 +377,7 @@ export function drawThumb(cv: HTMLCanvasElement, t: string, rot: number) {
   const w = new World(lv, C);
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
   const d = DEF[t];
-  const s = d.k === 'portal' ? 1.0 : d.k === 'saw' ? 1.15 * 30 / (d.R ?? 30) * 1.0 : 2.2;
+  const s = d.k === 'portal' ? 1.0 : d.k === 'saw' ? 1.15 * 30 / (d.R ?? 30) * 1.0 : t === 'd_light' ? 0.6 : 2.2;
   c.setTransform(s, 0, 0, -s, cv.width / 2, cv.height / 2);
   if (d.k === 'trigger') {
     c.setTransform(1, 0, 0, 1, cv.width / 2, cv.height / 2);

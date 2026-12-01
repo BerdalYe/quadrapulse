@@ -4,6 +4,7 @@ import { ease } from '../engine/sim';
 import { TPS } from '../engine/constants';
 import type { LevelData, RGB } from '../levels/types';
 import { drawPlayer, type IconStyle } from './icons';
+import { drawThemeBackground, drawThemeGround, blockDetail, themeAccent, hash, mix, type ThemeId, THEME_IDS } from './themes';
 
 export interface View { W: number; H: number; dpr: number; scale: number; viewW: number; viewH: number; camX: number; camY: number; mirror: boolean }
 
@@ -63,7 +64,9 @@ export class World {
   rings: Ring[] = [];
   trails: { x: number; y: number }[][] = [[], []];
   visFloor = 0; visCeil: number | null = null;
+  theme: ThemeId;
   constructor(public level: LevelData, public C: Compiled) {
+    this.theme = (THEME_IDS as string[]).includes(level.theme || '') ? level.theme as ThemeId : 'pulse';
     this.sorted = C.objs.slice().sort((a, b) => a.x - b.x);
     const grid = new Set<string>();
     for (const o of C.objs) if (o.t === 'b') grid.add(Math.round(o.x) + ',' + Math.round(o.y) + ',' + (o.g ? o.g.join('.') : ''));
@@ -105,48 +108,41 @@ export class World {
     return [sx, v.H - (y - v.camY) * v.scale];
   }
 
-  drawBackground(c: CanvasRenderingContext2D, v: View, vs: VisualState, beat: number) {
+  drawBackground(c: CanvasRenderingContext2D, v: View, vs: VisualState, beat: number, time = 0) {
     c.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-    const g = c.createLinearGradient(0, 0, 0, v.H);
-    g.addColorStop(0, css(light(vs.bg, 0.12))); g.addColorStop(1, css(vs.bg));
-    c.fillStyle = g; c.fillRect(0, 0, v.W, v.H);
-    // two parallax layers of large outlined squares
-    const layers = [{ k: 0.08, s: 150, a: 0.07 }, { k: 0.22, s: 90, a: 0.06 }];
-    const dir = v.mirror ? -1 : 1;
-    for (const L of layers) {
-      const size = L.s * v.scale, off = ((v.camX * L.k * v.scale) % (size * 2)) * dir;
-      const offY = (v.camY * L.k * 0.5 * v.scale) % (size * 2);
-      c.strokeStyle = css(light(vs.bg, 0.5), L.a + beat * 0.03); c.lineWidth = 2 * v.dpr / v.dpr;
-      c.fillStyle = css(light(vs.bg, 0.25), L.a * 0.6);
-      for (let x = -size * 2 - off; x < v.W + size * 2; x += size * 2) {
-        for (let y = -size * 2 + offY; y < v.H + size * 2; y += size * 2) {
-          const sx = x + ((Math.floor(y / size) & 1) ? size : 0);
-          c.fillRect(sx + size * 0.1, y + size * 0.1, size * 0.8, size * 0.8);
-          c.strokeRect(sx + size * 0.1, y + size * 0.1, size * 0.8, size * 0.8);
-        }
-      }
+    drawThemeBackground(this.theme, c, v, vs.bg, beat, time, this.lowDetail);
+  }
+  lowDetail = false;
+
+  /** a few sparks rising from the ground line on every beat */
+  beatSparks(v: View, vs: VisualState, floor: number) {
+    const acc = themeAccent(this.theme, vs.line, vs.bg);
+    const col = css(acc);
+    for (let i = 0; i < 7; i++) {
+      const x = v.camX + Math.random() * v.viewW;
+      this.particles.push({ x, y: floor + 2, vx: (Math.random() - 0.5) * 20, vy: 60 + Math.random() * 90, life: 0, max: 0.5 + Math.random() * 0.4, size: 2 + Math.random() * 3, color: col, kind: 1, g: -60 });
     }
   }
 
-  drawGround(c: CanvasRenderingContext2D, v: View, vs: VisualState, floor: number, ceil: number | null) {
+  drawGround(c: CanvasRenderingContext2D, v: View, vs: VisualState, floor: number, ceil: number | null, beat = 0) {
     const x0 = v.camX - 50, x1 = v.camX + v.viewW + 50;
     const gr = vs.gr, line = vs.line;
     const drawBar = (yEdge: number, dir: number) => {
       const far = dir < 0 ? v.camY - 50 : v.camY + v.viewH + 50;
       c.fillStyle = css(gr); c.fillRect(x0, Math.min(yEdge, far), x1 - x0, Math.abs(far - yEdge));
-      // tiles
-      c.strokeStyle = css(light(gr, 0.18), 0.6); c.lineWidth = 1.5;
-      c.beginPath();
-      const startX = Math.floor(x0 / 90) * 90;
-      for (let x = startX; x < x1; x += 90) { c.moveTo(x, yEdge); c.lineTo(x + dir * 0, yEdge + dir * 90); }
-      c.moveTo(x0, yEdge + dir * 90); c.lineTo(x1, yEdge + dir * 90);
-      c.stroke();
+      // themed tiles / surface detail
+      if (dir < 0) drawThemeGround(this.theme, c, x0, x1, yEdge, gr, line, beat);
+      else {
+        c.strokeStyle = css(light(gr, 0.18), 0.6); c.lineWidth = 1.5; c.beginPath();
+        for (let x = Math.floor(x0 / 90) * 90; x < x1; x += 90) { c.moveTo(x, yEdge); c.lineTo(x, yEdge + 90); }
+        c.moveTo(x0, yEdge + 90); c.lineTo(x1, yEdge + 90); c.stroke();
+      }
       // glowing edge line
       const grd = c.createLinearGradient(v.camX, 0, v.camX + v.viewW, 0);
       grd.addColorStop(0, css(line, 0)); grd.addColorStop(0.5, css(line, 1)); grd.addColorStop(1, css(line, 0));
       c.strokeStyle = grd; c.lineWidth = 2;
       c.beginPath(); c.moveTo(x0, yEdge); c.lineTo(x1, yEdge); c.stroke();
-      c.strokeStyle = css(line, 0.15); c.lineWidth = 7;
+      c.strokeStyle = css(line, 0.12 + beat * 0.2); c.lineWidth = 7 + beat * 4;
       c.beginPath(); c.moveTo(x0, yEdge); c.lineTo(x1, yEdge); c.stroke();
     };
     drawBar(floor, -1);
@@ -161,8 +157,9 @@ export class World {
     while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].x < xa) lo = m + 1; else hi = m; }
     const goff = sim ? sim.groupOff : {};
     const line = vs.line, obj = vs.obj;
-    const blockFill = new Path2D(), blockEdge = new Path2D(), spikes = new Path2D();
-    const singles: (() => void)[] = [];
+    const blockFill = new Path2D(), blockEdge = new Path2D(), spikes = new Path2D(), blockDet = new Path2D(), spikeIn = new Path2D();
+    const singles: (() => void)[] = [], decos: (() => void)[] = [];
+    const accent = themeAccent(this.theme, vs.line, vs.bg);
     const glowA = 0.25 + beat * 0.35;
     for (let i = lo; i < arr.length; i++) {
       const o = arr[i];
@@ -178,6 +175,7 @@ export class World {
           const top = o.tp + oy, bot = o.b + oy, l = o.l + ox, r = o.rr + ox;
           const em = this.edges.get(o) ?? 15;
           const fp = P || blockFill; fp.rect(l, bot, r - l, top - bot);
+          if (!P) blockDetail(this.theme, blockDet, l, bot, r - l, top - bot, (o.x * 7 + o.y * 13) | 0);
           const ep = P ? new Path2D() : blockEdge;
           if (em & 1) { ep.moveTo(l, top); ep.lineTo(r, top); }
           if (em & 2) { ep.moveTo(r, top); ep.lineTo(r, bot); }
@@ -197,24 +195,39 @@ export class World {
           };
           const q = pts.map(rot);
           sp.moveTo(x + q[0][0], y + q[0][1]); sp.lineTo(x + q[1][0], y + q[1][1]); sp.lineTo(x + q[2][0], y + q[2][1]); sp.closePath();
+          if (!P) {
+            const cx = (q[0][0] + q[1][0] + q[2][0]) / 3, cy = (q[0][1] + q[1][1] + q[2][1]) / 3, k = 0.5;
+            spikeIn.moveTo(x + cx + (q[0][0] - cx) * k, y + cy + (q[0][1] - cy) * k);
+            spikeIn.lineTo(x + cx + (q[1][0] - cx) * k, y + cy + (q[1][1] - cy) * k);
+            spikeIn.lineTo(x + cx + (q[2][0] - cx) * k, y + cy + (q[2][1] - cy) * k); spikeIn.closePath();
+          }
           if (P) singles.push(() => { c.globalAlpha = alpha; c.fillStyle = 'rgba(0,0,0,0.85)'; c.fill(P); c.strokeStyle = css(obj); c.lineWidth = 2; c.stroke(P); c.globalAlpha = 1; });
           break;
         }
+        case 'deco':
+          decos.push(() => { c.globalAlpha = alpha; this.drawDeco(c, o, x, y, beat, time, accent, vs); c.globalAlpha = 1; });
+          break;
         default:
           singles.push(() => { c.globalAlpha = alpha; this.drawSpecial(c, o, x, y, beat, time, sim, editor); c.globalAlpha = 1; });
       }
     }
-    // batched blocks
-    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fill(blockFill);
-    c.fillStyle = css(line, 0.05 + beat * 0.04); c.fill(blockFill);
+    // decoration layer (behind gameplay objects)
+    for (const f of decos) f();
+    // batched blocks: dark body, theme tint gradient, inner detail, glowing outline
+    c.fillStyle = 'rgba(0,0,0,0.62)'; c.fill(blockFill);
+    const tg = c.createLinearGradient(0, v.camY + v.viewH, 0, v.camY);
+    tg.addColorStop(0, css(mix(accent, vs.bg, 0.3), 0.20 + beat * 0.06)); tg.addColorStop(1, css(mix(accent, vs.bg, 0.6), 0.05));
+    c.fillStyle = tg; c.fill(blockFill);
+    c.strokeStyle = css(accent, 0.22 + beat * 0.12); c.lineWidth = 1.5; c.stroke(blockDet);
     c.lineCap = 'square';
     c.strokeStyle = css(line, glowA * 0.35); c.lineWidth = 7; c.stroke(blockEdge);
     c.strokeStyle = css(line, 0.95); c.lineWidth = 2; c.stroke(blockEdge);
     // batched spikes
     c.lineJoin = 'miter';
-    c.fillStyle = 'rgba(0,0,0,0.85)'; c.fill(spikes);
-    c.strokeStyle = css(obj, glowA * 0.3); c.lineWidth = 6; c.stroke(spikes);
+    c.fillStyle = 'rgba(0,0,0,0.88)'; c.fill(spikes);
+    c.strokeStyle = css(obj, glowA * 0.35); c.lineWidth = 6; c.stroke(spikes);
     c.strokeStyle = css(obj, 0.95); c.lineWidth = 2; c.stroke(spikes);
+    c.strokeStyle = css(obj, 0.25 + beat * 0.2); c.lineWidth = 1.2; c.stroke(spikeIn);
     for (const f of singles) f();
   }
 
@@ -288,11 +301,85 @@ export class World {
         }
         c.restore(); break;
       }
+    }
+  }
+
+  /** decoration objects: never collide, drawn behind gameplay, never spike-shaped */
+  drawDeco(c: CanvasRenderingContext2D, o: CObj, x: number, y: number, beat: number, time: number, acc: RGB, vs: VisualState) {
+    const seed = (o.x * 3 + o.y) | 0, ph = hash(seed, 1) * 6.28;
+    const a = 0.45 + beat * 0.35;
+    c.save(); c.translate(x, y);
+    c.lineJoin = 'round';
+    switch (o.t) {
+      case 'bgb': {
+        c.fillStyle = css(mix(vs.bg, [0, 0, 0], 0.35), 0.75); c.fillRect(-15, -15, 30, 30);
+        c.strokeStyle = css(mix(acc, vs.bg, 0.5), 0.35); c.lineWidth = 1.5; c.strokeRect(-12, -12, 24, 24);
+        break;
+      }
       case 'deco': {
-        c.save(); c.translate(x, y); c.rotate(time);
-        c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 2; c.strokeRect(-8, -8, 16, 16); c.restore(); break;
+        c.rotate(time * 0.8 + ph); const s = 9 * (1 + beat * 0.18);
+        c.strokeStyle = css(acc, a); c.lineWidth = 2; c.strokeRect(-s, -s, s * 2, s * 2);
+        c.fillStyle = css(acc, 0.12); c.fillRect(-s, -s, s * 2, s * 2); break;
+      }
+      case 'd_ring': {
+        const r = 12 * (1 + beat * 0.2);
+        c.strokeStyle = css(acc, a); c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+        c.strokeStyle = css(acc, a * 0.4); c.lineWidth = 6; c.stroke(); break;
+      }
+      case 'd_dia': {
+        c.rotate(Math.sin(time + ph) * 0.3); const s = 11 * (1 + beat * 0.15);
+        c.beginPath(); c.moveTo(0, s); c.lineTo(s * 0.7, 0); c.lineTo(0, -s); c.lineTo(-s * 0.7, 0); c.closePath();
+        c.fillStyle = css(acc, 0.18); c.fill(); c.strokeStyle = css(acc, a); c.lineWidth = 2; c.stroke(); break;
+      }
+      case 'd_star': {
+        c.rotate(time * 0.5 + ph); const s = 7 + beat * 5;
+        c.fillStyle = css(acc, a);
+        c.beginPath(); c.moveTo(0, s); c.lineTo(1.6, 1.6); c.lineTo(s, 0); c.lineTo(1.6, -1.6); c.lineTo(0, -s); c.lineTo(-1.6, -1.6); c.lineTo(-s, 0); c.lineTo(-1.6, 1.6); c.closePath(); c.fill();
+        break;
+      }
+      case 'd_arrow': {
+        c.rotate(-(o.r & 3) * Math.PI / 2);
+        c.strokeStyle = css(acc, 0.25); c.lineWidth = 3;
+        for (let i = 0; i < 3; i++) {
+          const k = (((time * 2 + i / 3) % 1) + 1) % 1;
+          c.globalAlpha *= 1; c.strokeStyle = css(acc, 0.15 + 0.5 * (1 - Math.abs(k - 0.5) * 2) * (0.6 + beat * 0.4));
+          c.beginPath(); c.moveTo(-8 + i * 7, 9); c.lineTo(-1 + i * 7, 0); c.lineTo(-8 + i * 7, -9); c.stroke();
+        }
+        break;
+      }
+      case 'd_chain': {
+        c.strokeStyle = css(mix(acc, vs.bg, 0.3), 0.55); c.lineWidth = 2;
+        for (let i = 0; i < 4; i++) { c.beginPath(); c.ellipse(Math.sin(time * 1.5 + ph) * i * 0.8, 15 - i * 9, 3, 5, 0, 0, Math.PI * 2); c.stroke(); }
+        c.fillStyle = css(acc, a); c.beginPath(); c.arc(Math.sin(time * 1.5 + ph) * 3, -20, 4 + beat * 2, 0, Math.PI * 2); c.fill();
+        break;
+      }
+      case 'd_light': {
+        const g = c.createLinearGradient(0, -15, 0, 160);
+        g.addColorStop(0, css(acc, 0.22 + beat * 0.15)); g.addColorStop(1, css(acc, 0));
+        c.fillStyle = g; c.beginPath(); c.moveTo(-6, -15); c.lineTo(6, -15); c.lineTo(26, 160); c.lineTo(-26, 160); c.closePath(); c.fill();
+        break;
+      }
+      case 'd_tuft': {
+        // small theme-specific surface detail sitting on a block top (never pointy like a spike)
+        c.translate(0, -15);
+        if (this.theme === 'meadow') {
+          c.strokeStyle = css(acc, 0.55); c.lineWidth = 1.5; c.beginPath();
+          for (let i = -2; i <= 2; i++) { c.moveTo(i * 4, 0); c.quadraticCurveTo(i * 4 + 2, 4, i * 5, 6 + Math.abs(i % 2) * 2); }
+          c.stroke();
+          c.fillStyle = css([255, 230, 120], 0.7); c.beginPath(); c.arc(4, 8, 1.8 + beat, 0, Math.PI * 2); c.fill();
+        } else if (this.theme === 'circuit') {
+          c.fillStyle = css(acc, 0.25 + beat * 0.5); c.fillRect(-6, 1, 4, 3); c.fillRect(2, 1, 4, 3);
+        } else if (this.theme === 'spire') {
+          c.fillStyle = css(acc, 0.35 + beat * 0.3);
+          c.beginPath(); c.moveTo(-5, 0); c.lineTo(-3, 6); c.lineTo(-1, 0); c.closePath(); c.fill();
+          c.beginPath(); c.moveTo(2, 0); c.lineTo(5, 4); c.lineTo(8, 0); c.closePath(); c.fill();
+        } else {
+          c.fillStyle = css(acc, 0.35 + beat * 0.3); c.fillRect(-8, 1, 16, 2);
+        }
+        break;
       }
     }
+    c.restore();
   }
 
   drawPlayers(c: CanvasRenderingContext2D, sim: Sim, alpha: number, icon: IconStyle, time: number, glow: boolean) {

@@ -36,7 +36,7 @@ export function showMenu() {
   startDemo(); setTheme();
   clearUI();
   const start = () => { if (!app.menuMusic) { app.menuMusic = true; menuMusic(); } };
-  ui().append(h('div', { class: 'screen', onpointerdown: start },
+  ui().append(h('div', { class: 'screen menu', onpointerdown: start },
     h('h1', { class: 'title' }, 'QUADRA', h('span', {}, 'PULSE')),
     h('div', { class: 'subtitle' }, 'Jump, fly and flip to the beat'),
     h('div', { class: 'row' },
@@ -203,7 +203,7 @@ export function showIcons() {
 export function showSettings(back: () => void) {
   clearUI();
   const s = save.settings;
-  const tog = (label: string, key: 'fps' | 'hitboxes' | 'particles') => h('label', { class: 'opt' }, label,
+  const tog = (label: string, key: 'fps' | 'hitboxes' | 'particles' | 'lowDetail') => h('label', { class: 'opt' }, label,
     h('input', { type: 'checkbox', checked: s[key], onchange: (e: Event) => { s[key] = (e.target as HTMLInputElement).checked; persist(); } }));
   const vol = (label: string, key: 'music' | 'sfx') => h('label', { class: 'opt' }, label,
     h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: String(s[key]), 'aria-label': label,
@@ -212,7 +212,7 @@ export function showSettings(back: () => void) {
     h('h2', {}, 'Settings'),
     h('div', { class: 'panel col', style: { maxWidth: '460px' } },
       vol('Music volume', 'music'), vol('SFX volume', 'sfx'),
-      tog('Show FPS', 'fps'), tog('Show hitboxes', 'hitboxes'), tog('Particles', 'particles'),
+      tog('Show FPS', 'fps'), tog('Show hitboxes', 'hitboxes'), tog('Particles', 'particles'), tog('Low detail (faster on old phones)', 'lowDetail'),
       h('label', { class: 'opt' }, 'Cube spin per jump', h('select', { 'aria-label': 'Cube spin', onchange: (e: Event) => { s.spin = (e.target as HTMLSelectElement).value as '90' | 'gd'; applySpin(); persist(); } },
         h('option', { value: '90', selected: s.spin === '90' }, '90° (one quarter turn)'),
         h('option', { value: 'gd', selected: s.spin === 'gd' }, '≈180° (like GD 2.2)'))),

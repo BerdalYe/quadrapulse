@@ -25,6 +25,8 @@ function gates(L: Builder, b0: number, every: number, los: number[], gap: number
 export function easy(): LevelData {
   const L = new Builder(120, 1);
   // intro 0-7 ; cube 8-39
+  L.decoIntro(0, 8); L.decoAir(8, 40, ['d_ring', 'd_star', 'd_dia'], 2);
+  L.decoCorridor(42, 70); L.decoAir(72, 96, ['d_ring', 'd_star'], 2); L.decoAir(128, 144, ['d_dia', 'deco'], 2);
   events(L, 8, 2, ['s', '.', 's', '.', 's2', '.', 's', '.', 'u', '.', 's', '.', 'd', '.', 'slab', '.']);
   // ship 40-71 (drop)
   colors(L, 40, 'violet');
@@ -48,7 +50,7 @@ export function easy(): LevelData {
   L.add('tr_alpha', L.X(136), 360, { tg: 2, op: 0, dur: 1.5 });
   L.add('tr_alpha', L.X(136), 380, { tg: 1, op: 0.3, dur: 1.5 });
   return L.build({
-    id: 'neon-meadow', name: 'Neon Meadow', difficulty: 'Easy', stars: 2, endBeat: 146,
+    id: 'neon-meadow', name: 'Neon Meadow', difficulty: 'Easy', stars: 2, endBeat: 146, theme: 'meadow',
     colors: { bg: C.blue[0], gr: C.blue[1] },
     song: { bpm: 120, root: 57, seed: 11, prog: [0, 5, 3, 4], lead: 'square',
       sections: [{ bars: 2, e: 0 }, { bars: 8, e: 1 }, { bars: 8, e: 3 }, { bars: 6, e: 2 }, { bars: 8, e: 3 }, { bars: 5, e: 5 }] }
@@ -58,6 +60,8 @@ export function easy(): LevelData {
 // ===================================================== NORMAL
 export function normal(): LevelData {
   const L = new Builder(140, 1);
+  L.decoIntro(0, 8); L.decoAir(8, 32, ['d_ring', 'deco', 'd_star'], 2);
+  L.decoCorridor(34, 54); L.decoAir(56, 72, ['d_dia', 'd_star'], 2); L.decoAir(96, 120, ['deco', 'd_ring'], 2); L.decoCorridor(138, 166); L.decoAir(168, 176);
   events(L, 8, 2, ['s', '.', 's2', '.', 'u', 's', 'd', '.', 'p', '.', 's2', '.']);
   // UFO 32-55
   colors(L, 32, 'teal');
@@ -94,7 +98,7 @@ export function normal(): LevelData {
   L.portal(168, 'm_cube', cy);
   events(L, 170, 2, ['.', 's', '.']);
   return L.build({
-    id: 'circuit-breaker', name: 'Circuit Breaker', difficulty: 'Normal', stars: 4, endBeat: 178,
+    id: 'circuit-breaker', name: 'Circuit Breaker', difficulty: 'Normal', stars: 4, endBeat: 178, theme: 'circuit',
     colors: { bg: C.night[0], gr: C.night[1] },
     song: { bpm: 140, root: 50, seed: 23, prog: [0, 3, 5, 4], lead: 'sawtooth',
       sections: [{ bars: 2, e: 0 }, { bars: 6, e: 1 }, { bars: 6, e: 3 }, { bars: 4, e: 2 }, { bars: 6, e: 3 }, { bars: 6, e: 1 }, { bars: 4, e: 4 }, { bars: 8, e: 3 }, { bars: 3, e: 5 }] }
@@ -104,6 +108,8 @@ export function normal(): LevelData {
 // ===================================================== HARD
 export function hard(): LevelData {
   const L = new Builder(150, 1);
+  L.decoIntro(0, 8); L.decoAir(8, 32, ['d_dia', 'd_star', 'd_ring'], 2);
+  L.decoCorridor(34, 54, 1); L.decoAir(128, 144, ['d_star', 'd_dia'], 2); L.decoAir(144, 160, ['deco', 'd_ring'], 2); L.decoCorridor(162, 170); L.decoAir(184, 192);
   // fast cube 8-31
   colors(L, 8, 'orange', false);
   L.speed(8, 2, 45);
@@ -155,7 +161,7 @@ export function hard(): LevelData {
   L.portal(184, 'm_cube', 45); L.speed(184, 1, 45);
   events(L, 186, 2, ['s', '.']);
   return L.build({
-    id: 'voltage-spire', name: 'Voltage Spire', difficulty: 'Hard', stars: 7, endBeat: 194,
+    id: 'voltage-spire', name: 'Voltage Spire', difficulty: 'Hard', stars: 7, endBeat: 194, theme: 'spire',
     colors: { bg: C.night[0], gr: C.night[1] },
     song: { bpm: 150, root: 52, seed: 37, prog: [0, 5, 6, 4], lead: 'sawtooth',
       sections: [{ bars: 2, e: 0 }, { bars: 6, e: 2 }, { bars: 6, e: 3 }, { bars: 6, e: 3 }, { bars: 4, e: 4 }, { bars: 4, e: 2 }, { bars: 4, e: 3 }, { bars: 4, e: 3 }, { bars: 4, e: 1 }, { bars: 3, e: 3 }, { bars: 3, e: 3 }, { bars: 3, e: 5 }] }
