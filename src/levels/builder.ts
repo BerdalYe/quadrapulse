@@ -353,6 +353,35 @@ export class Builder {
       }
     }
     this.objs.push(...add);
+    this.autoProps();
+  }
+  /** ground props (torches, lamps, plants…) in clear stretches, and some on top of platforms */
+  autoProps() {
+    const solidAt = new Set<string>();
+    const busy: number[] = [];   // x of gameplay objects near the ground
+    let maxX = 0;
+    for (const o of this.objs) {
+      if (o.t === 'b' || o.t === 'sl') solidAt.add(Math.round(o.x) + ',' + Math.round(o.y));
+      const isDeco = o.t.startsWith('d_') || o.t === 'deco' || o.t === 'bgb' || o.t.startsWith('tr_');
+      if (!isDeco && o.y < 110) busy.push(o.x);
+      maxX = Math.max(maxX, o.x);
+    }
+    busy.sort((a, b) => a - b);
+    const near = (x: number, r: number) => { let lo = 0, hi = busy.length; while (lo < hi) { const m = (lo + hi) >> 1; if (busy[m] < x - r) lo = m + 1; else hi = m; } return lo < busy.length && busy[lo] <= x + r; };
+    const props: LObj[] = [];
+    for (let x = 240; x < maxX; ) {
+      const cx = Math.floor(x / 30) * 30 + 15;
+      if (!near(cx, 75) && !solidAt.has(cx + ',15')) props.push({ t: 'd_prop', x: cx, y: 15 });
+      x += 150 + Math.floor(this.rnd(x, 21) * 6) * 30;
+    }
+    for (const o of this.objs) {
+      if (o.t !== 'b' || o.y < 20) continue;
+      const k = Math.round(o.x) + ',' + Math.round(o.y + 30);
+      if (solidAt.has(k) || solidAt.has(Math.round(o.x) + ',' + Math.round(o.y + 60))) continue;
+      if (this.rnd(Math.round(o.x), Math.round(o.y) + 99) > 0.1 || near(o.x, 60)) continue;
+      props.push({ t: 'd_prop', x: o.x, y: o.y + 30 });
+    }
+    this.objs.push(...props);
   }
 
   build(meta: { id: string; name: string; difficulty: string; stars: number; song: SongSpec; colors: LevelData['colors']; endBeat: number; theme?: string }): LevelData {

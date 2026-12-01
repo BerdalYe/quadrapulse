@@ -5,7 +5,7 @@ import { TPS } from '../engine/constants';
 import type { LevelData, RGB } from '../levels/types';
 import { drawPlayer, type IconStyle } from './icons';
 import { FX, Ribbon, glowSprite, hex6 } from './fx';
-import { drawThemeBackground, drawThemeGround, blockDetail, themeAccent, hash, mix, type ThemeId, THEME_IDS } from './themes';
+import { drawThemeBackground, drawThemeGround, themeAccent, hash, mix, darken, lighten, STYLES, blockTexture, drawLiquid, drawProp, type ThemeId, THEME_IDS } from './themes';
 
 export interface View { W: number; H: number; dpr: number; scale: number; viewW: number; viewH: number; camX: number; camY: number; mirror: boolean }
 
@@ -179,11 +179,13 @@ export class World {
     }
   }
 
-  drawGround(c: CanvasRenderingContext2D, v: View, vs: VisualState, floor: number, ceil: number | null, beat = 0) {
+  drawGround(c: CanvasRenderingContext2D, v: View, vs: VisualState, floor: number, ceil: number | null, beat = 0, time = 0) {
     const x0 = v.camX - 50, x1 = v.camX + v.viewW + 50;
     const gr = vs.gr, line = vs.line;
+    const liquid = STYLES[this.theme].ground;
     const drawBar = (yEdge: number, dir: number) => {
       const far = dir < 0 ? v.camY - 50 : v.camY + v.viewH + 50;
+      if (dir < 0 && liquid !== 'solid' && !this.lowDetail) { drawLiquid(liquid, c, x0, x1, yEdge, far, gr, beat, time); return; }
       c.fillStyle = css(gr); c.fillRect(x0, Math.min(yEdge, far), x1 - x0, Math.abs(far - yEdge));
       // themed tiles / surface detail
       if (dir < 0) drawThemeGround(this.theme, c, x0, x1, yEdge, gr, line, beat);
@@ -213,6 +215,8 @@ export class World {
     const goff = sim ? sim.groupOff : {};
     const line = vs.line, obj = vs.obj;
     const blockFill = new Path2D(), blockEdge = new Path2D(), spikes = new Path2D(), blockDet = new Path2D(), spikeIn = new Path2D();
+    const bevelTop = new Path2D(), bevelBot = new Path2D();
+    const style = STYLES[this.theme];
     const singles: (() => void)[] = [], decos: (() => void)[] = [];
     const accent = themeAccent(this.theme, vs.line, vs.bg);
     this.portalFronts.length = 0;
@@ -231,7 +235,11 @@ export class World {
           const top = o.tp + oy, bot = o.b + oy, l = o.l + ox, r = o.rr + ox;
           const em = this.edges.get(o) ?? 15;
           const fp = P || blockFill; fp.rect(l, bot, r - l, top - bot);
-          if (!P) blockDetail(this.theme, blockDet, l, bot, r - l, top - bot, (o.x * 7 + o.y * 13) | 0);
+          if (!P) {
+            blockTexture(STYLES[this.theme].texture, blockDet, l, bot, r - l, top - bot, (o.x * 7 + o.y * 13) | 0);
+            if (em & 1) bevelTop.rect(l, top - 5, r - l, 5);
+            if (em & 4) bevelBot.rect(l, bot, r - l, 5);
+          }
           const ep = P ? new Path2D() : blockEdge;
           if (em & 1) { ep.moveTo(l, top); ep.lineTo(r, top); }
           if (em & 2) { ep.moveTo(r, top); ep.lineTo(r, bot); }
@@ -269,21 +277,41 @@ export class World {
     }
     // decoration layer (behind gameplay objects)
     for (const f of decos) f();
-    // batched blocks: dark body, theme tint gradient, inner detail, glowing outline
-    c.fillStyle = 'rgba(0,0,0,0.62)'; c.fill(blockFill);
+    // batched blocks: solid textured body, bevel, thick coloured glowing outline with a bright core
+    const classic = this.theme === 'pulse';
+    const lineIsWhite = line[0] > 240 && line[1] > 240 && line[2] > 240;
+    const edgeCol: RGB = classic ? line : (!lineIsWhite ? line : (style.edge || lighten(accent, 0.1)));
+    const body: RGB = classic ? [0, 0, 0] : darken(mix(vs.gr, edgeCol, 0.12), 0.62);
+    c.fillStyle = css(body, classic ? 0.82 : 0.96); c.fill(blockFill);
     const tg = c.createLinearGradient(0, v.camY + v.viewH, 0, v.camY);
-    tg.addColorStop(0, css(mix(accent, vs.bg, 0.3), 0.20 + beat * 0.06)); tg.addColorStop(1, css(mix(accent, vs.bg, 0.6), 0.05));
+    tg.addColorStop(0, css(mix(accent, vs.bg, 0.3), classic ? 0.16 + beat * 0.05 : 0.10)); tg.addColorStop(1, css(mix(accent, vs.bg, 0.6), 0.03));
     c.fillStyle = tg; c.fill(blockFill);
-    c.strokeStyle = css(accent, 0.22 + beat * 0.12); c.lineWidth = 1.5; c.stroke(blockDet);
-    c.lineCap = 'square';
-    c.strokeStyle = css(line, glowA * 0.3); c.lineWidth = 8; c.stroke(blockEdge);
-    c.strokeStyle = css(line, 0.95); c.lineWidth = 2; c.stroke(blockEdge);
-    // batched spikes
+    c.strokeStyle = classic ? css(line, 0.35 + beat * 0.15) : css(darken(body, 0.55), 0.9); c.lineWidth = classic ? 1.5 : 2; c.stroke(blockDet);
+    if (!classic) { c.strokeStyle = css(lighten(body, 0.12), 0.35); c.lineWidth = 1; c.stroke(blockDet); }
+    c.fillStyle = css(mix(body, edgeCol, 0.45), classic ? 0.0 : 0.7); c.fill(bevelTop);
+    c.fillStyle = 'rgba(0,0,0,0.35)'; c.fill(bevelBot);
+    c.lineCap = 'square'; c.lineJoin = 'miter';
+    c.globalCompositeOperation = 'lighter';
+    c.strokeStyle = css(edgeCol, glowA * 0.28); c.lineWidth = 11; c.stroke(blockEdge);
+    c.globalCompositeOperation = 'source-over';
+    c.strokeStyle = css(edgeCol, 1); c.lineWidth = classic ? 2.4 : 3.6; c.stroke(blockEdge);
+    if (!classic) { c.strokeStyle = css(lighten(edgeCol, 0.7), 0.85); c.lineWidth = 1.1; c.stroke(blockEdge); }
+    // batched spikes: classic black/white, or tinted with a lit core
     c.lineJoin = 'miter';
-    c.fillStyle = 'rgba(0,0,0,0.88)'; c.fill(spikes);
-    c.strokeStyle = css(obj, glowA * 0.35); c.lineWidth = 6; c.stroke(spikes);
-    c.strokeStyle = css(obj, 0.95); c.lineWidth = 2; c.stroke(spikes);
-    c.strokeStyle = css(obj, 0.25 + beat * 0.2); c.lineWidth = 1.2; c.stroke(spikeIn);
+    if (style.spike === 'classic') {
+      c.fillStyle = 'rgba(0,0,0,0.88)'; c.fill(spikes);
+      c.strokeStyle = css(obj, glowA * 0.35); c.lineWidth = 6; c.stroke(spikes);
+      c.strokeStyle = css(obj, 0.95); c.lineWidth = 2; c.stroke(spikes);
+      c.strokeStyle = css(obj, 0.25 + beat * 0.2); c.lineWidth = 1.2; c.stroke(spikeIn);
+    } else {
+      const sc = style.spikeCol || accent;
+      c.fillStyle = css(darken(sc, 0.72)); c.fill(spikes);
+      c.fillStyle = css(sc, 0.75 + beat * 0.25); c.fill(spikeIn);
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = css(sc, glowA * 0.45); c.lineWidth = 7; c.stroke(spikes);
+      c.globalCompositeOperation = 'source-over';
+      c.strokeStyle = css(lighten(sc, 0.55), 1); c.lineWidth = 2.2; c.stroke(spikes);
+    }
     for (const f of singles) f();
   }
 
@@ -314,11 +342,18 @@ export class World {
         }
         c.save(); c.translate(x, y);
         c.globalAlpha *= used ? 0.4 : 1;
-        c.beginPath(); c.arc(0, 0, 18 * s, 0, Math.PI * 2); c.fillStyle = col + '33'; c.fill();
-        c.save(); c.rotate(time * 2);
-        c.setLineDash([6, 5]); c.beginPath(); c.arc(0, 0, 16 * s, 0, Math.PI * 2); c.strokeStyle = col; c.lineWidth = 2; c.stroke(); c.setLineDash([]);
+        c.beginPath(); c.arc(0, 0, 20 * s, 0, Math.PI * 2); c.fillStyle = col + '2a'; c.fill();
+        c.save(); c.rotate(time * 2.2);
+        c.lineCap = 'round';
+        for (let q = 0; q < 4; q++) {
+          c.beginPath(); c.arc(0, 0, 19 * s, q * Math.PI / 2 + 0.25, q * Math.PI / 2 + Math.PI / 2 - 0.25);
+          c.strokeStyle = '#000'; c.lineWidth = 5.5; c.stroke(); c.strokeStyle = col; c.lineWidth = 3.2; c.stroke();
+        }
         c.restore();
-        c.beginPath(); c.arc(0, 0, 10.5 * s, 0, Math.PI * 2); c.fillStyle = col; c.fill(); c.strokeStyle = o.t === 'ok' ? '#ff4040' : '#fff'; c.lineWidth = 2.2; c.stroke();
+        c.beginPath(); c.arc(0, 0, 13 * s, 0, Math.PI * 2); c.fillStyle = col; c.fill();
+        c.lineWidth = 2.6; c.strokeStyle = '#000'; c.stroke();
+        c.beginPath(); c.arc(0, 0, 9.5 * s, 0, Math.PI * 2); c.lineWidth = 2; c.strokeStyle = o.t === 'ok' ? '#ff4040' : 'rgba(255,255,255,0.9)'; c.stroke();
+        c.beginPath(); c.arc(-3.5 * s, 3.5 * s, 3 * s, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,0.75)'; c.fill();
         if (o.t === 'odg' || o.t === 'odp') {
           c.rotate(o.a * Math.PI / 180);
           c.beginPath(); c.moveTo(4, 0); c.lineTo(-4, 5); c.lineTo(-4, -5); c.closePath(); c.fillStyle = '#fff'; c.fill();
@@ -457,6 +492,18 @@ export class World {
         g.addColorStop(0, css(acc, 0.22 + beat * 0.15)); g.addColorStop(1, css(acc, 0));
         c.fillStyle = g; c.beginPath(); c.moveTo(-6, -15); c.lineTo(6, -15); c.lineTo(26, 160); c.lineTo(-26, 160); c.closePath(); c.fill();
         break;
+      }
+      case 'd_prop': {
+        c.restore();
+        const kinds = STYLES[this.theme].props;
+        const kind = kinds[Math.floor(hash(seed, 3) * kinds.length)];
+        const glow = (gx: number, gy: number, r: number, col: string, a: number) => {
+          const gs = glowSprite(col); if (!gs) return;
+          const a0 = c.globalAlpha; c.globalCompositeOperation = 'lighter'; c.globalAlpha = a0 * a;
+          c.drawImage(gs, gx - r, gy - r, r * 2, r * 2); c.globalAlpha = a0; c.globalCompositeOperation = 'source-over';
+        };
+        drawProp(kind, c, x, y, acc, vs.bg, beat, time, seed, glow);
+        return;
       }
       case 'd_tuft': {
         // small theme-specific surface detail sitting on a block top (never pointy like a spike)

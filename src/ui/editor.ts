@@ -351,7 +351,7 @@ export class Editor {
       x = nx; beat++;
     }
     this.world.drawObjects(c, v, null, vs, 0, performance.now() / 1000, true);
-    this.world.drawGround(c, v, vs, 0, null);
+    this.world.drawGround(c, v, vs, 0, null, 0, performance.now() / 1000);
     this.world.drawEnd(c, v, this.level.endX);
     // triggers
     for (const o of this.level.objs) if (o.t.startsWith('tr_') && o.x > v.camX - 40 && o.x < v.camX + v.viewW + 40) {

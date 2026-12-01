@@ -45,7 +45,7 @@ function sky(c: CanvasRenderingContext2D, v: BgView, top: RGB, bottom: RGB) {
 }
 
 function pulseBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
-  sky(c, v, lighten(bg, 0.14), bg);
+  sky(c, v, darken(bg, 0.35), mix(bg, [255, 255, 255], 0.05));
   const layers = [{ k: 0.06, s: 160, a: 0.07 }, { k: 0.18, s: 96, a: 0.07 }, { k: 0.32, s: 54, a: 0.06 }];
   layers.forEach((L, li) => {
     const size = L.s * v.scale, span = size * 2;
@@ -66,7 +66,7 @@ function pulseBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, 
 }
 
 function meadowBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
-  sky(c, v, lighten(bg, 0.28), mix(bg, [255, 180, 120], 0.12));
+  sky(c, v, darken(bg, 0.3), mix(bg, [255, 180, 120], 0.18));
   // far bokeh lights
   const span = 230;
   const off = layerOffset(v, 0.04);
@@ -103,7 +103,7 @@ function meadowBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number,
 }
 
 function circuitBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, _time: number) {
-  sky(c, v, darken(bg, 0.25), lighten(bg, 0.06));
+  sky(c, v, darken(bg, 0.55), darken(bg, 0.05));
   // far grid
   const gs = 48 * v.scale / 2.2, go = layerOffset(v, 0.05) % gs;
   c.strokeStyle = css(lighten(bg, 0.4), 0.06); c.lineWidth = 1;
@@ -183,7 +183,7 @@ function spireBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, 
 }
 
 function sunsetBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
-  sky(c, v, darken(bg, 0.35), mix(bg, [255, 170, 90], 0.45));
+  sky(c, v, darken(bg, 0.5), mix(bg, [255, 150, 80], 0.4));
   // big striped sun
   const sx = v.W * 0.68 - layerOffset(v, 0.01) % (v.W * 2), sy = v.H * 0.52 + v.camY * 0.01 * v.scale, r = Math.min(v.W, v.H) * (0.22 + beat * 0.01);
   const g = c.createLinearGradient(0, sy - r, 0, sy + r);
@@ -219,7 +219,7 @@ function sunsetBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number,
 }
 
 function deepBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
-  sky(c, v, mix(bg, [120, 220, 255], 0.3), darken(bg, 0.45));
+  sky(c, v, mix(bg, [120, 220, 255], 0.15), darken(bg, 0.6));
   // light rays from the surface
   c.save(); c.globalCompositeOperation = 'lighter';
   const rs = 220, ro = layerOffset(v, 0.05);
@@ -425,4 +425,170 @@ export function themeAccent(theme: ThemeId, line: RGB, bg: RGB): RGB {
     case 'neon': return mix(line, [255, 90, 230], 0.5);
     default: return lighten(bg, 0.6);
   }
+}
+
+// ------------------------------------------------------------------ per-theme style (from studying real reference screenshots:
+// solid textured blocks with thick coloured glowing outlines, tinted spikes, liquid grounds, props in the mid-ground)
+export interface ThemeStyle { texture: 'grid' | 'brick' | 'stone' | 'tile' | 'panel'; spike: 'classic' | 'tint'; ground: 'solid' | 'lava' | 'water'; props: string[]; edge?: RGB; spikeCol?: RGB }
+export const STYLES: Record<ThemeId, ThemeStyle> = {
+  pulse: { texture: 'grid', spike: 'classic', ground: 'solid', props: ['lamp', 'torch'] },
+  meadow: { texture: 'tile', spike: 'tint', ground: 'solid', props: ['bush', 'flower', 'lamp', 'bush'], edge: [150, 255, 70], spikeCol: [255, 235, 90] },
+  circuit: { texture: 'panel', spike: 'tint', ground: 'solid', props: ['server', 'sign'], edge: [60, 240, 255], spikeCol: [255, 90, 200] },
+  spire: { texture: 'brick', spike: 'tint', ground: 'solid', props: ['torch', 'banner'], edge: [190, 110, 255], spikeCol: [255, 200, 80] },
+  sunset: { texture: 'stone', spike: 'tint', ground: 'lava', props: ['torch', 'lantern'], edge: [255, 170, 60], spikeCol: [255, 90, 60] },
+  deep: { texture: 'stone', spike: 'tint', ground: 'water', props: ['coral', 'kelp', 'coral'], edge: [70, 230, 255], spikeCol: [120, 255, 200] },
+  neon: { texture: 'grid', spike: 'tint', ground: 'solid', props: ['sign', 'lamp'], edge: [255, 70, 210], spikeCol: [80, 240, 255] }
+};
+
+/** texture lines for one block cell (world units, y up); `edges` bitmask 1 top 2 right 4 bottom 8 left = exposed */
+export function blockTexture(tex: ThemeStyle['texture'], p: Path2D, l: number, b: number, w: number, h: number, seed: number) {
+  if (w < 20 || h < 20) { p.moveTo(l + 3, b + h / 2); p.lineTo(l + w - 3, b + h / 2); return; }
+  switch (tex) {
+    case 'brick': {
+      const odd = (Math.round(b / 30) & 1) === 1;
+      p.moveTo(l, b + 10); p.lineTo(l + w, b + 10); p.moveTo(l, b + 20); p.lineTo(l + w, b + 20);
+      const o = odd ? 15 : 0;
+      for (let row = 0; row < 3; row++) { const xx = l + ((o + row * 15) % 30); p.moveTo(xx, b + row * 10); p.lineTo(xx, b + row * 10 + 10); }
+      break;
+    }
+    case 'stone': {
+      const k = Math.floor(hash(seed, 5) * 3);
+      if (k === 0) { p.moveTo(l + 4, b + 18); p.lineTo(l + 12, b + 14); p.lineTo(l + 18, b + 20); p.lineTo(l + 26, b + 16); }
+      else if (k === 1) { p.moveTo(l + 8, b + 4); p.lineTo(l + 12, b + 13); p.lineTo(l + 9, b + 22); p.moveTo(l + 12, b + 13); p.lineTo(l + 22, b + 11); }
+      else { p.moveTo(l + 20, b + 26); p.lineTo(l + 17, b + 17); p.lineTo(l + 24, b + 9); }
+      p.moveTo(l + 6 + 2, b + 6); p.arc(l + 6, b + 6, 2, 0, Math.PI * 2);
+      break;
+    }
+    case 'tile': {
+      const r = 5; const x0 = l + 5, y0 = b + 5, x1 = l + w - 5, y1 = b + h - 5;
+      p.moveTo(x0 + r, y0); p.arcTo(x1, y0, x1, y1, r); p.arcTo(x1, y1, x0, y1, r); p.arcTo(x0, y1, x0, y0, r); p.arcTo(x0, y0, x1, y0, r); p.closePath();
+      break;
+    }
+    case 'panel': {
+      p.rect(l + 4, b + 4, w - 8, h - 8);
+      for (const [dx, dy] of [[7, 7], [w - 7, 7], [7, h - 7], [w - 7, h - 7]]) { p.moveTo(l + dx + 1.5, b + dy); p.arc(l + dx, b + dy, 1.5, 0, Math.PI * 2); }
+      if (hash(seed, 6) < 0.5) { p.moveTo(l + 4, b + h / 2); p.lineTo(l + w - 4, b + h / 2); }
+      break;
+    }
+    default: // classic grid: inner square
+      p.rect(l + 6, b + 6, w - 12, h - 12);
+  }
+}
+
+/** glowing liquid floor (lava / water). Physics floor stays at yEdge; the surface just ripples around it. */
+export function drawLiquid(kind: 'lava' | 'water', c: CanvasRenderingContext2D, x0: number, x1: number, yEdge: number, far: number, gr: RGB, beat: number, time: number) {
+  const hot: RGB = kind === 'lava' ? [255, 150, 40] : [90, 220, 255];
+  const surf = (x: number) => yEdge - 1 + Math.sin(x * 0.045 + time * (kind === 'lava' ? 2.2 : 1.4)) * 2.2 + Math.sin(x * 0.11 - time * 2.7) * 1.2;
+  // body
+  const g = c.createLinearGradient(0, yEdge, 0, far);
+  g.addColorStop(0, css(mix(gr, hot, kind === 'lava' ? 0.55 : 0.35)));
+  g.addColorStop(0.35, css(mix(gr, hot, 0.15)));
+  g.addColorStop(1, css(darken(gr, 0.5)));
+  c.beginPath(); c.moveTo(x0, far);
+  for (let x = x0; x <= x1 + 12; x += 12) c.lineTo(x, surf(x));
+  c.lineTo(x1 + 12, far); c.closePath();
+  c.fillStyle = g; c.fill();
+  // glow above the surface (additive)
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const gl = c.createLinearGradient(0, yEdge, 0, yEdge + 45);
+  gl.addColorStop(0, css(hot, 0.35 + beat * 0.2)); gl.addColorStop(1, css(hot, 0));
+  c.fillStyle = gl; c.fillRect(x0, yEdge, x1 - x0, 45);
+  c.beginPath(); for (let x = x0; x <= x1 + 12; x += 12) x === x0 ? c.moveTo(x, surf(x)) : c.lineTo(x, surf(x));
+  c.strokeStyle = css(lighten(hot, 0.5), 0.9); c.lineWidth = 2.5; c.stroke();
+  // bubbles / sparkles in the body
+  for (let x = Math.floor(x0 / 40) * 40; x < x1; x += 40) {
+    const i = x / 40 | 0;
+    if (hash(i, 77) > 0.45) continue;
+    const ph = (time * (0.4 + hash(i, 78) * 0.5) + hash(i, 79)) % 1;
+    const y = yEdge - 30 + ph * 28, r = 1.5 + hash(i, 80) * 3;
+    c.beginPath(); c.arc(x + hash(i, 81) * 30, y, r, 0, Math.PI * 2);
+    c.fillStyle = css(lighten(hot, 0.4), 0.35 * (1 - Math.abs(ph - 0.5) * 2)); c.fill();
+  }
+  c.restore();
+}
+
+/** mid-ground props (never collide, never spike-shaped). Drawn with y up; (x, y) is the cell centre it sits in. */
+export function drawProp(kind: string, c: CanvasRenderingContext2D, x: number, y: number, acc: RGB, bg: RGB, beat: number, time: number, seed: number, glow: (x: number, y: number, r: number, col: string, a: number) => void) {
+  const base = y - 15, dark = css(darken(bg, 0.55)), mid = css(darken(mix(bg, acc, 0.25), 0.35));
+  const accHex = '#' + acc.map(n => Math.round(Math.min(255, n)).toString(16).padStart(2, '0')).join('');
+  c.save(); c.translate(x, base); c.scale(1.5, 1.5);
+  switch (kind) {
+    case 'torch': case 'lamp': {
+      const hgt = kind === 'torch' ? 26 : 44;
+      c.fillStyle = dark; c.fillRect(-2, 0, 4, hgt);
+      if (kind === 'torch') {
+        c.fillStyle = mid; c.beginPath(); c.moveTo(-6, hgt); c.lineTo(6, hgt); c.lineTo(3, hgt - 5); c.lineTo(-3, hgt - 5); c.closePath(); c.fill();
+        const f = 1 + Math.sin(time * 17 + seed) * 0.12 + beat * 0.15;
+        glow(x, base + hgt + 8, 34 * f, '#ffa23c', 0.5);
+        c.fillStyle = '#ff7a1c'; c.beginPath(); c.moveTo(-5, hgt); c.quadraticCurveTo(-6, hgt + 9 * f, 0, hgt + 15 * f); c.quadraticCurveTo(6, hgt + 9 * f, 5, hgt); c.closePath(); c.fill();
+        c.fillStyle = '#ffe27a'; c.beginPath(); c.moveTo(-2.5, hgt); c.quadraticCurveTo(-3, hgt + 5 * f, 0, hgt + 9 * f); c.quadraticCurveTo(3, hgt + 5 * f, 2.5, hgt); c.closePath(); c.fill();
+      } else {
+        c.fillStyle = mid; c.fillRect(-7, hgt - 2, 14, 4);
+        glow(x, base + hgt + 5, 30 + beat * 6, accHex, 0.55);
+        c.fillStyle = css(lighten(acc, 0.5)); c.beginPath(); c.arc(0, hgt + 5, 4.5, 0, Math.PI * 2); c.fill();
+      }
+      break;
+    }
+    case 'lantern': {
+      c.strokeStyle = dark; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 34); c.moveTo(-8, 34); c.quadraticCurveTo(0, 40, 8, 34); c.stroke();
+      const sw = Math.sin(time * 1.6 + seed) * 2;
+      glow(x + sw, base + 24, 30, '#ffc23c', 0.5);
+      c.fillStyle = mid; c.fillRect(-6 + sw, 16, 12, 14);
+      c.fillStyle = '#ffd27a'; c.fillRect(-4 + sw, 18, 8, 10);
+      break;
+    }
+    case 'bush': {
+      c.fillStyle = mid;
+      for (const [dx, dy, r] of [[-9, 6, 8], [0, 10, 10], [9, 6, 8]]) { c.beginPath(); c.arc(dx, dy, r, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = css(lighten(mix(bg, acc, 0.5), 0.15), 0.5);
+      c.beginPath(); c.arc(-2, 14, 4, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'flower': {
+      c.strokeStyle = mid; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(3, 8, 0, 16); c.stroke();
+      c.fillStyle = css(lighten(acc, 0.3), 0.85);
+      for (let k = 0; k < 5; k++) { const a = k * 1.256 + time * 0.5; c.beginPath(); c.arc(Math.cos(a) * 3.5, 16 + Math.sin(a) * 3.5, 2.6 + beat, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = '#ffe27a'; c.beginPath(); c.arc(0, 16, 2, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'server': {
+      c.fillStyle = mid; c.fillRect(-10, 0, 20, 34);
+      c.strokeStyle = css(lighten(mix(bg, acc, 0.3), 0.1), 0.6); c.lineWidth = 1; c.strokeRect(-10, 0, 20, 34);
+      for (let r = 0; r < 4; r++) {
+        const on = hash(seed + r, Math.floor(time * 4 + r)) < 0.6;
+        c.fillStyle = on ? css(acc, 0.6 + beat * 0.4) : dark; c.fillRect(-7, 4 + r * 8, 3, 3);
+        c.fillStyle = dark; c.fillRect(-2, 5 + r * 8, 9, 1.5);
+      }
+      break;
+    }
+    case 'sign': {
+      const on = 0.6 + 0.4 * Math.abs(Math.sin(time * 3 + seed)) + beat * 0.2;
+      c.fillStyle = dark; c.fillRect(-1.5, 0, 3, 30);
+      glow(x, base + 38, 30, accHex, 0.3 * on);
+      c.strokeStyle = css(lighten(acc, 0.3), Math.min(1, on)); c.lineWidth = 2;
+      c.strokeRect(-12, 30, 24, 14); c.beginPath(); c.moveTo(-8, 37); c.lineTo(8, 37); c.stroke();
+      break;
+    }
+    case 'banner': {
+      c.fillStyle = dark; c.fillRect(-1.5, 0, 3, 46);
+      const wv = Math.sin(time * 3 + seed) * 2;
+      c.fillStyle = css(mix(acc, bg, 0.45), 0.85);
+      c.beginPath(); c.moveTo(1.5, 44); c.lineTo(18 + wv, 42); c.lineTo(16 + wv, 30); c.lineTo(1.5, 28); c.closePath(); c.fill();
+      break;
+    }
+    case 'coral': {
+      c.strokeStyle = css(mix(acc, [255, 120, 160], 0.5), 0.7); c.lineWidth = 3.5; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 14); c.lineTo(-6, 22); c.moveTo(0, 14); c.lineTo(5, 24); c.moveTo(0, 8); c.lineTo(7, 13); c.stroke();
+      c.fillStyle = css([255, 200, 220], 0.6); for (const [dx, dy] of [[-6, 22], [5, 24], [7, 13]]) { c.beginPath(); c.arc(dx, dy, 2.2, 0, Math.PI * 2); c.fill(); }
+      break;
+    }
+    case 'kelp': {
+      c.strokeStyle = css(darken(mix(bg, [60, 200, 120], 0.5), 0.3), 0.8); c.lineWidth = 3; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(0, 0);
+      for (let k = 1; k <= 6; k++) c.lineTo(Math.sin(time * 1.6 + seed + k * 0.8) * k * 0.9, k * 8);
+      c.stroke();
+      break;
+    }
+  }
+  c.restore();
 }

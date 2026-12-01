@@ -42,6 +42,7 @@ export const DEF: Record<string, ObjDef> = {
   d_chain: { k: 'deco', name: 'Hanging chain', cat: 'Deco' },
   d_light: { k: 'deco', name: 'Light beam', cat: 'Deco' },
   d_tuft: { k: 'deco', name: 'Surface detail', cat: 'Deco' },
+  d_prop: { k: 'deco', name: 'Prop (torch, lamp, plant…)', cat: 'Deco' },
   bgb: { k: 'deco', name: 'Background block', cat: 'Deco' }
 };
 

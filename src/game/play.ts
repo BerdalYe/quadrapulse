@@ -47,6 +47,7 @@ export class Play {
   newBestT = 0; newBestPct = 0;
   private result: RunStats | null = null;
   private fireworkT = 0;
+  private vig: CanvasGradient | null = null; private vigW = 0; private vigH = 0;
   attemptX = 0; attemptY = 140;
   onComplete: ((s: RunStats) => void) | null = null;
   private lastJumps = 0;
@@ -340,7 +341,7 @@ export class Play {
     else W_.visCeil = W_.visCeil == null ? v.camY + v.viewH + 60 : W_.visCeil + (ceilT - W_.visCeil) * kk;
     W_.drawObjects(c, v, sim, vs, beat, songT, false);
     W_.drawEnd(c, v, this.C.endX);
-    W_.drawGround(c, v, vs, W_.visFloor, W_.visCeil, beat);
+    W_.drawGround(c, v, vs, W_.visFloor, W_.visCeil, beat, songT);
     // sparks on every beat while playing
     const bi = Math.floor(beatPos);
     if (bi !== this.lastBeat) { if (this.state === 'play' && save.settings.particles && !save.settings.lowDetail && bi > this.lastBeat) W_.beatSparks(v, vs, W_.visFloor); this.lastBeat = bi; }
@@ -365,6 +366,14 @@ export class Play {
     if (showHitboxes) W_.drawHitboxes(c, v, sim);
     // ---- screen-space HUD
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!save.settings.lowDetail) {
+      if (!this.vig || this.vigW !== W || this.vigH !== H) {
+        const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.62);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.42)');
+        this.vig = g; this.vigW = W; this.vigH = H;
+      }
+      c.fillStyle = this.vig; c.fillRect(0, 0, W, H);
+    }
     this.flash *= Math.exp(-rdt * 7);
     if (this.flash > 0.01) { c.fillStyle = `rgba(${this.flashCol},${this.flash})`; c.fillRect(0, 0, W, H); }
     const [ax, ay] = W_.toScreen(v, this.attemptX, this.attemptY);
