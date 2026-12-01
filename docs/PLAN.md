@@ -49,10 +49,10 @@ The game already plays like GD 2.2. Phase 2 closes the gap in looks, content and
 | # | Milestone | Status |
 |---|---|---|
 | 1 | Design research: pacing, decoration, retention (`docs/DESIGN-RESEARCH.md`) | done |
-| 2 | **Visual pass**: per-level themes (background art, ground, block style), decoration layer, beat-synced glow and sparks, drop camera punch, intro structures, menu overlap fix | first slice done |
-| 3 | Progression: 3 bot-verified coins per level, stars/coins unlock icons, colours and trails, achievements, stats screen | next |
-| 4 | Menus: themed level select, results screen with "new best", grouped editor toolbar | |
-| 5 | **Music upgrade** (moved before levels): fuller arrangements in the synth, or CC0 / royalty-free tracks with licences recorded in the repo | |
-| 6 | More levels: about 10 on a clear difficulty curve. The generator lays the beat skeleton, then each level gets a hand pass in the editor, and the bot gate stays | |
+| 2 | **Visual pass**: per-level themes (background art, ground, block style), decoration layer, beat-synced glow and sparks, drop camera punch, intro structures, menu overlap fix, GD-quality effects (glow particles, shatter death, streaks, portal fronts, music-driven pulse) | done |
+| 3 | Progression: 3 bot-verified coins per level, stars/coins unlock icons, colours and trails, achievements, stats screen | done |
+| 4 | Menus: themed level select, results screen with "new best", grouped editor toolbar | done |
+| 5 | **Music upgrade** (moved before levels): fuller arrangements in the synth | done (generated, no licensed tracks needed) |
+| 6 | More levels: 10 on a clear difficulty curve (Easy → Insane), each with its own song, theme and 3 coins, all bot-verified | done |
 
 Why music comes before levels: every level is cut to its song's drops. Writing 7 new levels against placeholder songs would mean re-syncing them all later.
