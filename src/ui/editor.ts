@@ -10,6 +10,7 @@ import { THEME_IDS, THEME_NAMES } from '../render/themes';
 import { makeView } from '../game/play';
 import { LEVELS } from '../levels';
 import { save, persist } from '../save/save';
+import { checkAchievements } from '../game/progress';
 import { showMenu, startLevel } from './screens';
 import { audio } from '../audio/audio';
 
@@ -205,18 +206,22 @@ export class Editor {
     clearUI();
     const toolBtn = (t: Tool, label: string) => h('button', { class: 'btn small' + (this.tool === t ? ' green' : ' gray'), onclick: () => this.setTool(t) }, label);
     const top = h('div', { class: 'ed-top' },
-      h('button', { class: 'btn small gray', onclick: () => { if (confirm('Leave the editor? Unsaved changes are lost.')) this.exit(); } }, '← Exit'),
-      toolBtn('build', '✚ Build'), toolBtn('edit', '✎ Edit'), toolBtn('delete', '✖ Delete'), toolBtn('pan', '✋ Pan'),
-      h('button', { class: 'btn small', onclick: () => this.rotate(), title: 'Rotate (R)' }, '⟳ ' + this.rot * 90 + '°'),
-      h('button', { class: 'btn small', onclick: () => this.undo(), title: 'Undo (Ctrl+Z)' }, '↶ Undo'),
-      h('button', { class: 'btn small', onclick: () => this.setZoom(this.zoom * 1.2) }, '+'),
-      h('button', { class: 'btn small', onclick: () => this.setZoom(this.zoom / 1.2) }, '−'),
-      h('button', { class: 'btn small green', id: 'ed-test', onclick: () => this.test(false) }, '▶ Test'),
-      h('button', { class: 'btn small green', onclick: () => this.test(true), title: 'Start at the left side of the view' }, '▶ Test here'),
-      h('button', { class: 'btn small orange', onclick: () => this.saveLocal() }, '💾 Save'),
-      h('button', { class: 'btn small', onclick: () => this.exportJSON() }, '⬇ JSON'),
-      h('button', { class: 'btn small', onclick: () => this.importJSON() }, '⬆ JSON'),
-      h('button', { class: 'btn small pink', onclick: () => this.showSettings() }, '⚙ Level'));
+      h('div', { class: 'ed-group' },
+        h('button', { class: 'btn small gray', title: 'Exit editor', onclick: () => { if (confirm('Leave the editor? Unsaved changes are lost.')) this.exit(); } }, '←')),
+      h('div', { class: 'ed-group' }, toolBtn('build', '✚ Build'), toolBtn('edit', '✎ Edit'), toolBtn('delete', '✖'), toolBtn('pan', '✋')),
+      h('div', { class: 'ed-group' },
+        h('button', { class: 'btn small', onclick: () => this.rotate(), title: 'Rotate (R)' }, '⟳ ' + this.rot * 90 + '°'),
+        h('button', { class: 'btn small', onclick: () => this.undo(), title: 'Undo (Ctrl+Z)' }, '↶'),
+        h('button', { class: 'btn small', onclick: () => this.setZoom(this.zoom * 1.2), title: 'Zoom in' }, '+'),
+        h('button', { class: 'btn small', onclick: () => this.setZoom(this.zoom / 1.2), title: 'Zoom out' }, '−')),
+      h('div', { class: 'ed-group' },
+        h('button', { class: 'btn small green', id: 'ed-test', onclick: () => this.test(false), title: 'Play from the start' }, '▶ Test'),
+        h('button', { class: 'btn small green', onclick: () => this.test(true), title: 'Start at the left side of the view' }, '▶ Here')),
+      h('div', { class: 'ed-group' },
+        h('button', { class: 'btn small orange', onclick: () => this.saveLocal(), title: 'Save to this browser' }, '💾 Save'),
+        h('button', { class: 'btn small', onclick: () => this.exportJSON(), title: 'Download level JSON' }, '⬇'),
+        h('button', { class: 'btn small', onclick: () => this.importJSON(), title: 'Load level JSON' }, '⬆'),
+        h('button', { class: 'btn small pink', onclick: () => this.showSettings(), title: 'Level settings' }, '⚙ Level')));
     const tabs = h('div', { class: 'ed-tabs' }, ...CATS.map(c => h('button', { class: 'btn' + (c === this.cat ? ' on' : ' gray'), onclick: () => { this.cat = c; const first = Object.keys(DEF).find(k => DEF[k].cat === c && k !== 'deco'); if (first) this.sel = first; this.tool = 'build'; this.buildUI(); } }, c)));
     this.palEl = h('div', { class: 'ed-pal' });
     const info = h('div', { class: 'ed-info' }, `${DEF[this.sel]?.name ?? ''} · ${this.level.objs.length} objects · drag to paint, right-drag/✋ to pan, wheel scroll, Ctrl+wheel zoom, R rotate, 1-4 tools`);
@@ -303,7 +308,9 @@ export class Editor {
   saveLocal() {
     this.rebuild();
     save.custom[this.level.id] = JSON.parse(JSON.stringify(this.level));
+    save.stats.editorSaves = (save.stats.editorSaves || 0) + 1;
     persist(); toast('Saved to this browser · find it in Play → level select');
+    const got = checkAchievements(); if (got.length) app.achieved(got);
   }
   exportJSON() { this.rebuild(); download((this.level.name || 'level').replace(/[^\w-]+/g, '_') + '.json', JSON.stringify(this.level, null, 1)); }
   async importJSON() {

@@ -8,6 +8,8 @@ import { input } from '../input/input';
 import { advance } from '../engine/loop';
 import { audio } from '../audio/audio';
 import { save, persist, progress } from '../save/save';
+import { checkAchievements } from './progress';
+import { app } from '../app';
 
 export interface PlayOpts {
   practice: boolean;
@@ -16,7 +18,10 @@ export interface PlayOpts {
   custom?: { buffer: AudioBuffer; offset: number; bpm: number } | null;
   demo?: { inputs: number[]; K: number };   // attract mode: replays recorded bot inputs, silent
 }
-export interface RunStats { attempts: number; jumps: number; time: number; practice: boolean; levelId: string }
+export interface RunStats {
+  attempts: number; jumps: number; time: number; practice: boolean; levelId: string;
+  coins: number; newCoins: number; owned: number; starsEarned: number; prevBest: number; firstClear: boolean;
+}
 
 const VIEW_H = 320;
 
@@ -39,6 +44,8 @@ export class Play {
   punch = 0;
   shake = 0; flash = 0; flashCol = '255,255,255';
   private pulse = 0;
+  newBestT = 0; newBestPct = 0;
+  private result: RunStats | null = null;
   private fireworkT = 0;
   attemptX = 0; attemptY = 140;
   onComplete: ((s: RunStats) => void) | null = null;
@@ -50,6 +57,7 @@ export class Play {
     this.C = compile(level);
     this.world = new World(level, this.C);
     this.bpm = opts.custom?.bpm || level.song.bpm;
+    this.world.ownedCoins = opts.testMode || opts.demo ? 0 : (progress(level.id).coins || 0);
     this.respawn(true);
   }
 
@@ -134,13 +142,21 @@ export class Play {
 
   private die() {
     this.state = 'dead'; this.deathT = 0;
-    for (const q of this.sim.players) this.world.explode(q, save.icon, SPEEDS[this.sim.speed]);
+    for (const q of this.sim.players) this.world.explode(q, save.icon, SPEEDS[this.sim.speed], this.opts.demo ? 'shatter' : save.icon.death);
     this.shake = 1; this.flash = 0.18;
     if (this.opts.demo) return;
     audio.stop(); audio.death();
     const pct = Math.floor(this.sim.progress() * 100);
     this.bestThisSession = Math.max(this.bestThisSession, pct);
+    if (!this.opts.testMode) {
+      const pr = progress(this.level.id);
+      const prev = this.practice ? pr.practice : pr.best;
+      if (pct > prev && pct >= 2 && !this.practice) { this.newBestT = 1.6; this.newBestPct = pct; audio.fanfare(); }
+      save.stats.deaths = (save.stats.deaths || 0) + 1;
+      if (!this.practice && pct >= 95) save.stats.closeCalls = (save.stats.closeCalls || 0) + 1;
+    }
     this.recordProgress(pct);
+    if (!this.opts.testMode) { const got = checkAchievements(); if (got.length) app.achieved(got); }
   }
 
   private complete() {
@@ -151,13 +167,22 @@ export class Play {
     this.world.fx.flash(this.C.endX, p.y, '#ffffff', 260, 0.6, 30);
     for (let k = 0; k < 3; k++) this.world.fx.ring(this.C.endX, p.y, k ? '#ffe23c' : '#ffffff', 160 + k * 90, 0.6 + k * 0.2, 7 - k * 2);
     this.flash = 0.6; this.fireworkT = 0;
+    const pr = progress(this.level.id);
+    const prevBest = this.practice ? pr.practice : pr.best;
+    const owned = pr.coins || 0;
     this.recordProgress(100);
+    let starsEarned = 0, firstClear = false, newCoins = 0;
     if (!this.opts.testMode && !this.practice) {
-      const pr = progress(this.level.id);
       pr.time = pr.time ? Math.min(pr.time, this.sim.t / TPS) : this.sim.t / TPS;
-      if (!pr.completed) save.stats.completed++;
-      pr.completed = true; persist();
-    }
+      if (!pr.completed) { save.stats.completed++; starsEarned = this.level.stars || 0; firstClear = true; if (this.attempt === 1) save.stats.firstTry = (save.stats.firstTry || 0) + 1; }
+      pr.completed = true;
+      newCoins = this.sim.coins & ~owned;
+      pr.coins = owned | this.sim.coins;
+      persist();
+    } else if (!this.opts.testMode && this.practice) { save.stats.practiceClears = (save.stats.practiceClears || 0) + 1; persist(); }
+    this.result = { attempts: this.attempt, jumps: this.jumps, time: this.time, practice: this.practice, levelId: this.level.id,
+      coins: this.practice ? 0 : this.sim.coins, newCoins, owned, starsEarned, prevBest, firstClear };
+    if (!this.opts.testMode) { const got = checkAchievements(); if (got.length) setTimeout(() => app.achieved(got), 1900); }
   }
 
   /** advance by real time dt (seconds) */
@@ -165,8 +190,10 @@ export class Play {
     this.fpsAcc += dt; this.fpsN++;
     if (this.fpsAcc >= 0.5) { this.fps = Math.round(this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; }
     this.world.update(dt);
+    if (this.newBestT > 0) this.newBestT -= dt;
     if (this.state === 'play') {
       this.time += dt;
+      if (!this.opts.demo && !this.opts.testMode) save.stats.playTime = (save.stats.playTime || 0) + dt;
       this.acc = advance(this.sim, this.acc, dt, () => (this.opts.demo ? this.demoInput() : input.consume()));
       this.handleEvents();
       const nj = this.sim.jumps - this.lastJumps;
@@ -189,7 +216,7 @@ export class Play {
       }
       if (this.doneT > 1.7 && !this.completeShown) {
         this.completeShown = true;
-        this.onComplete?.({ attempts: this.attempt, jumps: this.jumps, time: this.time, practice: this.practice, levelId: this.level.id });
+        this.onComplete?.(this.result!);
       }
     }
   }
@@ -298,6 +325,7 @@ export class Play {
     const beat = this.pulse;
     this.world.fx.enabled = save.settings.particles;
     this.world.holdHint = sim.hold;
+    this.world.trailStyle = save.icon.trail || 'ribbon';
     const vs = visualState(this.level, this.C, sim);
     const W_ = this.world;
     W_.lowDetail = save.settings.lowDetail;
@@ -369,8 +397,26 @@ export class Play {
     c.lineWidth = 3; c.strokeStyle = '#000'; c.fillStyle = '#fff';
     const pt = Math.floor(pct * 100) + '%';
     c.strokeText(pt, bx + bw + 10, by + 5); c.fillText(pt, bx + bw + 10, by + 5);
+    // coins collected this run (top-left of the bar)
+    if (this.C.coinIds.length) {
+      for (let i = 0; i < this.C.coinIds.length; i++) {
+        const got = (sim.coins >> i) & 1, own = (this.world.ownedCoins >> i) & 1;
+        const cx = bx - 22 - (this.C.coinIds.length - 1 - i) * 18, cyy = by + 5;
+        c.beginPath(); c.arc(cx, cyy, 7, 0, Math.PI * 2);
+        c.fillStyle = got ? '#ffd23c' : own ? 'rgba(160,180,220,0.6)' : 'rgba(0,0,0,0.4)'; c.fill();
+        c.lineWidth = 1.5; c.strokeStyle = got ? '#fff3b0' : 'rgba(255,255,255,0.5)'; c.stroke();
+      }
+    }
+    if (this.newBestT > 0) {
+      const u = Math.min(1, (1.6 - this.newBestT) / 0.25), a = Math.min(1, this.newBestT / 0.3);
+      c.save(); c.globalAlpha = a; c.translate(W / 2, H * 0.3); c.scale(0.7 + 0.3 * u, 0.7 + 0.3 * u);
+      c.font = `900 ${Math.min(46, W / 14)}px "Trebuchet MS", system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 8; c.strokeStyle = '#000'; c.shadowColor = '#7dff3a'; c.shadowBlur = 18;
+      const t = `NEW BEST!  ${this.newBestPct}%`;
+      c.strokeText(t, 0, 0); c.fillStyle = '#9dff5a'; c.fillText(t, 0, 0); c.restore();
+    }
     if (showFps) { c.textAlign = 'left'; c.strokeText(this.fps + ' FPS', 10, 18); c.fillText(this.fps + ' FPS', 10, 18); }
-    if (this.state === 'done') {
+    if (this.state === 'done' && !this.completeShown) {
       // elastic pop-in, then a gentle breathing glow
       const tt = Math.max(0, this.doneT - 0.15);
       const u = Math.min(1, tt / 0.55);

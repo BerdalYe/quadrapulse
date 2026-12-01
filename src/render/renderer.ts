@@ -21,6 +21,10 @@ export const ORB_COL: Record<string, string> = {
 };
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
+function hslHex(h: number): string {
+  const f = (n: number) => { const k = (n + h / 30) % 12; const v = 0.55 - 0.45 * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(v * 255).toString(16).padStart(2, '0'); };
+  return '#' + f(0) + f(8) + f(4);
+}
 const lerpC = (a: RGB, b: RGB, u: number): RGB => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
 const css = (c: RGB, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const light = (c: RGB, k: number): RGB => [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k];
@@ -112,9 +116,28 @@ export class World {
   }
 
   /** GD-style death: icon shatters, white flash, double shockwave, glowing sparks */
-  explode(p: Player, icon: IconStyle, vx: number) {
+  explode(p: Player, icon: IconStyle, vx: number, style = 'shatter') {
     const img = this.iconImage(icon, p.mode, p.rot, p.flip);
     const size = p.mini ? 18 : 30;
+    const c1 = hex6(icon.c1), c2 = hex6(icon.c2);
+    if (style === 'nova') {
+      this.fx.flash(p.x, p.y, '#ffffff', 200, 0.4, 20);
+      for (let k = 0; k < 3; k++) this.fx.ring(p.x, p.y, k === 1 ? c1 : '#ffffff', 90 + k * 60, 0.4 + k * 0.12, 6 - k);
+      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; this.fx.add({ k: 1, x: p.x, y: p.y, vx: Math.cos(a) * 700, vy: Math.sin(a) * 700, max: 0.35, s0: 10, s1: 2, col: i % 2 ? c1 : c2, drag: 4 }); }
+      return;
+    }
+    if (style === 'pixel') {
+      for (let i = 0; i < 48; i++) { const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 360; this.fx.add({ k: 0, x: p.x + (Math.random() - 0.5) * size, y: p.y + (Math.random() - 0.5) * size, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 150, max: 0.6 + Math.random() * 0.4, s0: 6, s1: 3, col: i % 3 ? c1 : c2, add: false, g: -700, drag: 1 }); }
+      this.fx.flash(p.x, p.y, '#ffffff', 80, 0.2, 10);
+      return;
+    }
+    if (style === 'vortex') {
+      for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 4, r = 10 + i; this.fx.add({ k: 1, x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, vx: -Math.sin(a) * 320 + Math.cos(a) * 120, vy: Math.cos(a) * 320 + Math.sin(a) * 120, max: 0.7, s0: 9, s1: 0, col: i % 2 ? c1 : c2, drag: 2.5 }); }
+      this.fx.ring(p.x, p.y, '#ffffff', 4, 0.35, 6, 80);
+      this.fx.flash(p.x, p.y, c2, 110, 0.35, 10);
+      if (img) this.fx.shatter(img, p.x, p.y, size * 1.25, 2, vx);
+      return;
+    }
     if (img) this.fx.shatter(img, p.x, p.y, size * 1.25, 3, vx);
     this.fx.flash(p.x, p.y, '#ffffff', 120, 0.28, 20);
     this.fx.flash(p.x, p.y, hex6(icon.c1), 90, 0.45, 10, 0.8);
@@ -470,8 +493,15 @@ export class World {
       if (tm === 'wave') { rb.life = 0.6; rb.push(x, y, now); }
       else if (now < this.streakUntil[i]) { rb.life = 0.3; rb.push(x, y, now); }
       rb.prune(now);
-      if (tm === 'wave') rb.draw(c, now, c2, (p.mini ? 6 : 10), true);
-      else rb.draw(c, now, c2, 20 * sc, true);
+      const ts = this.trailStyle;
+      const tcol = ts === 'rainbow' ? hslHex((now * 240) % 360) : ts === 'fire' ? '#ff8a2a' : c2;
+      if (tm === 'wave') rb.draw(c, now, tcol, (p.mini ? 6 : 10), true);
+      else if (ts === 'ribbon' || ts === 'rainbow' || ts === 'fire') rb.draw(c, now, tcol, 20 * sc, true);
+      if (tm !== 'wave' && now < this.streakUntil[i] && this.chance(ts === 'ribbon' || ts === 'rainbow' ? 0 : 90)) {
+        if (ts === 'spark') this.fx.add({ k: 1, x: x - 6, y: y + (Math.random() - 0.5) * 16, vx: -40, vy: (Math.random() - 0.5) * 60, max: 0.4, s0: 7, s1: 0, col: c2 });
+        else if (ts === 'pixel') this.fx.add({ k: 0, x: x - 6, y: y + (Math.random() - 0.5) * 16, vx: -30, vy: 0, max: 0.4, s0: 6, s1: 2, col: Math.random() < 0.5 ? c1 : c2, add: false });
+        else if (ts === 'fire') this.fx.add({ k: 1, x: x - 8, y: y + (Math.random() - 0.5) * 12, vx: -60, vy: 40 + Math.random() * 40, max: 0.35, s0: 9, s1: 1, col: Math.random() < 0.5 ? '#ff8a2a' : '#ffe23c' });
+      }
       // exhaust fire for flying vehicles
       if (tm === 'ship' || tm === 'ufo' || tm === 'swing') {
         const ang = -rot * Math.PI / 180 * (p.flip < 0 ? -1 : 1);
@@ -503,6 +533,7 @@ export class World {
   }
 
   holdHint = false;
+  trailStyle = 'ribbon';
   /** coins already owned from earlier runs (drawn as ghosts) */
   ownedCoins = 0;
 

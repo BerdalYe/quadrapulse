@@ -1,25 +1,26 @@
 // Local save (localStorage) + custom songs (IndexedDB) + export/import.
 import type { LevelData } from '../levels/types';
 
-export interface LevelProgress { best: number; practice: number; attempts: number; jumps: number; completed: boolean; time: number }
+export interface LevelProgress { best: number; practice: number; attempts: number; jumps: number; completed: boolean; time: number; coins: number }
 export interface SongSetting { name: string; bpm: number; offset: number }
 export interface SaveData {
   version: 1;
   levels: Record<string, LevelProgress>;
-  icon: { shape: number; c1: string; c2: string; glow: boolean };
+  icon: { shape: number; c1: string; c2: string; glow: boolean; trail: string; death: string };
   settings: { music: number; sfx: number; fps: boolean; hitboxes: boolean; particles: boolean; spin: '90' | 'gd'; lowDetail: boolean };
   songs: Record<string, SongSetting>;      // custom song settings per level id (audio data lives in IndexedDB)
   custom: Record<string, LevelData>;       // editor levels
-  stats: { attempts: number; jumps: number; completed: number };
+  stats: { attempts: number; jumps: number; completed: number; practiceClears: number; editorSaves: number; closeCalls: number; firstTry: number; deaths: number; playTime: number };
+  achievements: Record<string, number>;
 }
 
 const KEY = 'quadrapulse-save-v1';
 
 export function defaultSave(): SaveData {
   return {
-    version: 1, levels: {}, icon: { shape: 0, c1: '#7dff3a', c2: '#3af2ff', glow: true },
+    version: 1, levels: {}, icon: { shape: 0, c1: '#7dff3a', c2: '#3af2ff', glow: true, trail: 'ribbon', death: 'shatter' },
     settings: { music: 0.8, sfx: 0.8, fps: false, hitboxes: false, particles: true, spin: '90', lowDetail: false },
-    songs: {}, custom: {}, stats: { attempts: 0, jumps: 0, completed: 0 }
+    songs: {}, custom: {}, achievements: {}, stats: { attempts: 0, jumps: 0, completed: 0, practiceClears: 0, editorSaves: 0, closeCalls: 0, firstTry: 0, deaths: 0, playTime: 0 }
   };
 }
 
@@ -29,7 +30,8 @@ function merge(base: SaveData, d: Partial<SaveData>): SaveData {
     icon: { ...base.icon, ...(d.icon || {}) },
     settings: { ...base.settings, ...(d.settings || {}) },
     stats: { ...base.stats, ...(d.stats || {}) },
-    levels: { ...(d.levels || {}) }, songs: { ...(d.songs || {}) }, custom: { ...(d.custom || {}) }, version: 1
+    levels: Object.fromEntries(Object.entries(d.levels || {}).map(([k, v]) => [k, Object.assign({ coins: 0 }, v as LevelProgress)])),
+    songs: { ...(d.songs || {}) }, custom: { ...(d.custom || {}) }, achievements: { ...(d.achievements || {}) }, version: 1
   };
 }
 
@@ -48,7 +50,7 @@ export function persist() {
 }
 
 export function progress(id: string): LevelProgress {
-  return save.levels[id] || (save.levels[id] = { best: 0, practice: 0, attempts: 0, jumps: 0, completed: false, time: 0 });
+  return save.levels[id] || (save.levels[id] = { best: 0, practice: 0, attempts: 0, jumps: 0, completed: false, time: 0, coins: 0 });
 }
 
 export function exportSave(): string { return JSON.stringify(save, null, 1); }

@@ -16,7 +16,7 @@ test('loads, menu works, a level starts and responds to keyboard, pause works', 
   await expect(page.locator('.card .name')).toBeVisible();
   // browse levels
   await page.getByRole('button', { name: 'Next level' }).click();
-  await expect(page.locator('.card .name')).toContainText('Circuit Breaker');
+  await expect(page.locator('.card .name')).toContainText('Sky Lanterns');
   await page.getByRole('button', { name: 'Previous level' }).click();
   await page.click('#start-level');
   await page.waitForTimeout(500);
@@ -77,10 +77,11 @@ test('the bot beats a level in the real game loop', async ({ page }) => {
 test('icons, settings, editor test-play and level complete screen', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('/');
-  await page.getByRole('button', { name: '🎨 Icons' }).click();
-  await page.getByRole('button', { name: '#ff5ad1' }).first().click();
+  await page.getByRole('button', { name: '🎨 Icon kit' }).click();
+  await page.getByRole('button', { name: 'Colours' }).click();
+  await page.getByRole('button', { name: '#ff5ad1', exact: true }).first().click();
   await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: '⚙ Settings' }).click();
+  await page.getByRole('button', { name: '⚙', exact: true }).click();
   await page.getByLabel('Show FPS').check().catch(async () => { await page.locator('label:has-text("Show FPS") input').check(); });
   await page.getByRole('button', { name: '← Back' }).click();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('quadrapulse-save-v1') || '{}'));
@@ -115,4 +116,19 @@ test('works offline as an installable PWA', async ({ browser }) => {
   expect((await state(page)).state).toBe('play');
   expect(errors).toEqual([]);
   await ctx.close();
+});
+
+test('ten levels, achievements and stats screens', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await page.click('#play-btn');
+  await expect(page.locator('.dots .dot')).toHaveCount(10);
+  await expect(page.locator('.level-card .coins.big .cslot')).toHaveCount(3);
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: '🏆 Achievements' }).click();
+  await expect(page.locator('.ach')).toHaveCount(20);
+  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: '📊 Stats' }).click();
+  await expect(page.locator('.panel')).toContainText('Coins');
+  expect(errors).toEqual([]);
 });

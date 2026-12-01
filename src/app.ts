@@ -11,5 +11,7 @@ export const app = {
   menuMusic: false,
   menuPlaying: false,
   exitPlay: null as (() => void) | null,
-  openEditor: (_l: LevelData | null) => { /* set in main */ }
+  openEditor: (_l: LevelData | null) => { /* set in main */ },
+  /** called with newly earned achievements (UI shows toasts) */
+  achieved: (_list: { id: string; name: string; desc: string; reward?: string }[]) => { /* set in screens */ }
 };

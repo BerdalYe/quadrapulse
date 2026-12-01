@@ -1,55 +1,113 @@
-// Menus: main menu, level select, icons, settings, song dialog, pause, level complete, HUD.
+// Menus: main menu, level select, icon kit, achievements, stats, settings, song dialog, pause, results, HUD, toasts.
 import { h, clearUI, ui, toast, download, pickFile, fmtTime } from './dom';
 import { app } from '../app';
-import { LEVELS } from '../levels';
+import { LEVELS, solutionFor } from '../levels';
 import type { LevelData } from '../levels/types';
 import { Play, type RunStats } from '../game/play';
 import { Sim } from '../engine/sim';
 import { save, persist, progress, exportSave, importSave, putSong, getSong, delSong, defaultSave } from '../save/save';
-import { audio } from '../audio/audio';
+import { audio, songLength } from '../audio/audio';
 import { input } from '../input/input';
 import { drawCube, drawPlayer, ICON_SHAPES } from '../render/icons';
-import { songLength } from '../audio/audio';
 import { unrle } from '../engine/solver';
-import { solutionFor } from '../levels';
+import { drawThemeBackground, THEME_IDS, type ThemeId } from '../render/themes';
+import { COLORS, TRAILS, DEATHS, UNLOCKS, ACHIEVEMENTS, snapshot, isUnlocked, reqText, maxStars, maxCoins, popcount, type UnlockKind } from '../game/progress';
 
-const MENU_SONG = { bpm: 128, root: 53, seed: 5, prog: [0, 5, 3, 4], lead: 'triangle' as const, sections: [{ bars: 4, e: 0 }, { bars: 8, e: 1 }, { bars: 8, e: 4 }] };
-const COLORS = ['#7dff3a', '#3af2ff', '#ff5ad1', '#ffe23c', '#ff8a2a', '#ff3c3c', '#a35aff', '#3c7dff', '#ffffff', '#20e0a0', '#ffb4e6', '#9cff9c', '#ffd27a', '#5a5a7a', '#202030', '#00b0ff'];
+const MENU_SONG = { bpm: 128, root: 53, seed: 5, prog: [0, 5, 3, 4], lead: 'triangle' as const, sections: [{ bars: 4, e: 0 }, { bars: 8, e: 1 }, { bars: 4, e: 2 }, { bars: 8, e: 3 }, { bars: 8, e: 4 }] };
 
 function allLevels(): LevelData[] { return [...LEVELS, ...Object.values(save.custom)]; }
 export function applySpin() { Sim.spin = save.settings.spin === 'gd' ? 1 : 0.5; }
 function setTheme() { document.documentElement.style.setProperty('--c1', save.icon.c1); document.documentElement.style.setProperty('--c2', save.icon.c2); }
+const back = (f: () => void) => h('button', { class: 'btn gray', onclick: () => { audio.click(); f(); } }, '← Back');
 
-// ---------------------------------------------------------------- attract mode behind the menus
+// ---------------------------------------------------------------- toasts for achievements
+app.achieved = list => {
+  list.forEach((a, i) => setTimeout(() => {
+    audio.fanfare();
+    const el = h('div', { class: 'ach-toast' }, h('div', { class: 'ach-icon' }, '🏆'),
+      h('div', {}, h('b', {}, 'Achievement: ' + a.name), h('div', { class: 'label' }, a.desc + (a.reward ? ' · unlocked a new cosmetic!' : ''))));
+    document.body.append(el);
+    setTimeout(() => el.classList.add('out'), 3200);
+    setTimeout(() => el.remove(), 3800);
+  }, i * 900));
+};
+
+// ---------------------------------------------------------------- attract mode + menu music
 export function startDemo() {
   if (app.demo) return;
-  app.demo = new Play(LEVELS[0], { practice: false, testMode: true, demo: { inputs: unrle(solutionFor(LEVELS[0].id).rle), K: solutionFor(LEVELS[0].id).K } });
+  const sol = solutionFor(LEVELS[0].id);
+  app.demo = new Play(LEVELS[0], { practice: false, testMode: true, demo: { inputs: unrle(sol.rle), K: sol.K } });
 }
 export function menuMusic() {
   if (!app.menuMusic || app.menuPlaying) return;
   app.menuPlaying = true;
   audio.play(MENU_SONG, 0);
 }
+const startMusic = () => { if (!app.menuMusic) { app.menuMusic = true; menuMusic(); } };
+
+function totalsPill() {
+  const s = snapshot();
+  return h('div', { class: 'totals' },
+    h('span', { title: 'Stars' }, `★ ${s.stars}/${maxStars()}`),
+    h('span', { class: 'coin-t', title: 'Coins' }, `● ${s.coins}/${maxCoins()}`),
+    h('span', { title: 'Achievements' }, `🏆 ${Object.keys(save.achievements).length}/${ACHIEVEMENTS.length}`));
+}
 
 export function showMenu() {
   app.play = null; app.editor = null; input.enabled = false;
   startDemo(); setTheme();
   clearUI();
-  const start = () => { if (!app.menuMusic) { app.menuMusic = true; menuMusic(); } };
-  ui().append(h('div', { class: 'screen menu', onpointerdown: start },
-    h('h1', { class: 'title' }, 'QUADRA', h('span', {}, 'PULSE')),
+  const nav = (f: () => void) => () => { audio.click(); startMusic(); f(); };
+  ui().append(h('div', { class: 'screen menu', onpointerdown: startMusic },
+    h('div', { class: 'corner-l' }, totalsPill()),
+    h('h1', { class: 'title logo' }, 'QUADRA', h('span', {}, 'PULSE')),
     h('div', { class: 'subtitle' }, 'Jump, fly and flip to the beat'),
+    h('div', { class: 'row' }, h('button', { class: 'btn green big pulse-btn', id: 'play-btn', onclick: nav(showLevels) }, '▶ Play')),
     h('div', { class: 'row' },
-      h('button', { class: 'btn green big', id: 'play-btn', onclick: () => { audio.click(); start(); showLevels(); } }, '▶ Play')),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn pink', onclick: () => { audio.click(); start(); showIcons(); } }, '🎨 Icons'),
-      h('button', { class: 'btn orange', onclick: () => { audio.click(); start(); app.openEditor(null); } }, '🛠 Editor'),
-      h('button', { class: 'btn gray', onclick: () => { audio.click(); start(); showSettings(showMenu); } }, '⚙ Settings')),
-    h('div', { class: 'small-note' }, `Space / ↑ / W / click / tap / gamepad A to jump · Esc to pause · Z/X checkpoints in practice. Total attempts ${save.stats.attempts} · jumps ${save.stats.jumps}`)
+      h('button', { class: 'btn pink', onclick: nav(showIcons) }, '🎨 Icon kit'),
+      h('button', { class: 'btn orange', onclick: nav(() => app.openEditor(null)) }, '🛠 Editor'),
+      h('button', { class: 'btn', onclick: nav(showAchievements) }, '🏆 Achievements'),
+      h('button', { class: 'btn', onclick: nav(showStats) }, '📊 Stats'),
+      h('button', { class: 'btn gray', onclick: nav(() => showSettings(showMenu)) }, '⚙')),
+    h('div', { class: 'small-note' }, 'Space / ↑ / W / click / tap / gamepad A to jump · Esc to pause · Z/X checkpoints in practice')
   ));
 }
 
-// ---------------------------------------------------------------- level select
+// ---------------------------------------------------------------- difficulty faces (original, simple emoji-style)
+const DIFF_COL: Record<string, string> = { Easy: '#3cd8ff', Normal: '#5dff5d', Hard: '#ffb43c', Harder: '#ff5a3c', Insane: '#ff3cc8', Custom: '#a35aff' };
+export function drawFace(c: CanvasRenderingContext2D, diff: string, r: number) {
+  const col = DIFF_COL[diff] || '#aaa';
+  c.save();
+  c.shadowColor = col; c.shadowBlur = 12;
+  c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fillStyle = col; c.fill();
+  c.shadowBlur = 0; c.lineWidth = r * 0.12; c.strokeStyle = '#000'; c.stroke();
+  c.fillStyle = '#000'; c.strokeStyle = '#000'; c.lineCap = 'round'; c.lineWidth = r * 0.12;
+  const eye = (x: number, y: number, s: number) => { c.beginPath(); c.arc(x * r, y * r, s * r, 0, Math.PI * 2); c.fill(); };
+  switch (diff) {
+    case 'Easy': eye(-0.35, -0.2, 0.12); eye(0.35, -0.2, 0.12); c.beginPath(); c.arc(0, 0.05, r * 0.45, 0.2 * Math.PI, 0.8 * Math.PI); c.stroke(); break;
+    case 'Normal': eye(-0.35, -0.2, 0.13); eye(0.35, -0.2, 0.13); c.beginPath(); c.moveTo(-0.4 * r, 0.3 * r); c.quadraticCurveTo(0, 0.55 * r, 0.4 * r, 0.3 * r); c.stroke(); break;
+    case 'Hard': eye(-0.35, -0.15, 0.13); eye(0.35, -0.15, 0.13); c.beginPath(); c.moveTo(-0.55 * r, -0.5 * r); c.lineTo(-0.15 * r, -0.4 * r); c.moveTo(0.55 * r, -0.5 * r); c.lineTo(0.15 * r, -0.4 * r); c.moveTo(-0.35 * r, 0.4 * r); c.lineTo(0.35 * r, 0.4 * r); c.stroke(); break;
+    case 'Harder': eye(-0.35, -0.1, 0.14); eye(0.35, -0.1, 0.14); c.beginPath(); c.moveTo(-0.6 * r, -0.55 * r); c.lineTo(-0.15 * r, -0.3 * r); c.moveTo(0.6 * r, -0.55 * r); c.lineTo(0.15 * r, -0.3 * r); c.moveTo(-0.35 * r, 0.5 * r); c.quadraticCurveTo(0, 0.25 * r, 0.35 * r, 0.5 * r); c.stroke(); break;
+    case 'Insane': {
+      c.fillStyle = '#fff'; eye(-0.35, -0.12, 0.16); eye(0.35, -0.12, 0.16); c.fillStyle = '#000'; eye(-0.35, -0.12, 0.07); eye(0.35, -0.12, 0.07);
+      c.beginPath(); c.moveTo(-0.65 * r, -0.6 * r); c.lineTo(-0.12 * r, -0.32 * r); c.moveTo(0.65 * r, -0.6 * r); c.lineTo(0.12 * r, -0.32 * r); c.stroke();
+      c.beginPath(); c.moveTo(-0.45 * r, 0.42 * r); for (let i = 0; i < 6; i++) c.lineTo((-0.45 + (i + 1) * 0.15) * r, (i % 2 ? 0.42 : 0.28) * r); c.stroke();
+      break;
+    }
+    default: eye(-0.3, -0.15, 0.12); eye(0.3, -0.15, 0.12); c.beginPath(); c.arc(0, 0.2 * r, r * 0.2, 0, Math.PI * 2); c.stroke();
+  }
+  c.restore();
+}
+function faceCanvas(diff: string, px = 64) {
+  const cv = h('canvas', { width: px * 2, height: px * 2, class: 'face', style: { width: px + 'px', height: px + 'px' } }) as HTMLCanvasElement;
+  const c = cv.getContext('2d')!; c.translate(px, px); drawFace(c, diff, px * 0.8);
+  return cv;
+}
+function coinSlots(mask: number, n = 3, big = false) {
+  return h('div', { class: 'coins' + (big ? ' big' : '') }, ...Array.from({ length: n }, (_, i) => h('span', { class: 'cslot' + ((mask >> i) & 1 ? ' got' : '') })));
+}
+
+// ---------------------------------------------------------------- level select (themed cards)
 let levelPage = 0;
 export function showLevels() {
   app.play = null; input.enabled = false; startDemo();
@@ -60,32 +118,56 @@ export function showLevels() {
   const L = levels[levelPage];
   const pr = progress(L.id);
   const isCustom = !!save.custom[L.id];
+  const diff = isCustom ? 'Custom' : L.difficulty;
   const songSet = save.songs[L.id];
-  const dur = fmtTime(songLength(L.song));
-  const card = h('div', { class: 'card' },
-    h('div', { class: 'name' }, L.name, h('span', { class: 'diff ' + (isCustom ? 'Custom' : L.difficulty) }, isCustom ? 'Custom' : L.difficulty)),
-    h('div', { class: 'meta' }, `${'★'.repeat(L.stars || 1)} · ${L.song.bpm} BPM · ${dur} · attempts ${pr.attempts} · jumps ${pr.jumps}${pr.completed ? ' · ✔ completed' : ''}${songSet ? ' · ♪ ' + songSet.name : ''}`),
+  const bgc = h('canvas', { class: 'card-bg' }) as HTMLCanvasElement;
+  const card = h('div', { class: 'card level-card', style: { borderColor: DIFF_COL[diff] } },
+    bgc,
+    h('div', { class: 'card-top' },
+      faceCanvas(diff, 64),
+      h('div', { class: 'card-title' },
+        h('div', { class: 'name' }, L.name),
+        h('div', { class: 'meta' }, h('span', { class: 'diff ' + diff }, diff), ` ★ ${L.stars || 1} · ${L.song.bpm} BPM · ${fmtTime(songLength(L.song))}${songSet ? ' · ♪ ' + songSet.name : ''}`)),
+      isCustom ? null : coinSlots(pr.coins || 0, 3, true)),
     h('div', { class: 'label' }, 'Normal mode'),
     h('div', { class: 'bar' }, h('i', { style: { width: pr.best + '%' } }), h('b', {}, pr.best + '%')),
     h('div', { class: 'label' }, 'Practice mode'),
     h('div', { class: 'bar practice' }, h('i', { style: { width: pr.practice + '%' } }), h('b', {}, pr.practice + '%')),
+    h('div', { class: 'meta small' }, `Attempts ${pr.attempts} · jumps ${pr.jumps}${pr.completed ? ` · ✔ completed${pr.time ? ' in ' + fmtTime(pr.time) : ''}` : ''}`),
     h('div', { class: 'row' },
       h('button', { class: 'btn green big', id: 'start-level', onclick: () => startLevel(L, false) }, '▶ Play'),
       h('button', { class: 'btn', onclick: () => startLevel(L, true) }, '◆ Practice'),
       h('button', { class: 'btn pink', onclick: () => showSongDialog(L) }, '♪ Song')),
-    isCustom ? h('div', { class: 'row', style: { marginTop: '10px' } },
+    isCustom ? h('div', { class: 'row', style: { marginTop: '8px' } },
       h('button', { class: 'btn orange small', onclick: () => app.openEditor(L) }, 'Edit'),
       h('button', { class: 'btn red small', onclick: () => { if (confirm(`Delete "${L.name}"?`)) { delete save.custom[L.id]; persist(); levelPage = 0; showLevels(); } } }, 'Delete')) : null
   );
-  ui().append(h('div', { class: 'screen dim' },
+  const go = (d: number) => { audio.click(); levelPage = (levelPage + d + levels.length) % levels.length; showLevels(); };
+  const dots = h('div', { class: 'dots' }, ...levels.map((l, i) => h('span', { class: 'dot' + (i === levelPage ? ' on' : '') + (progress(l.id).completed ? ' done' : ''), style: { background: i === levelPage ? DIFF_COL[save.custom[l.id] ? 'Custom' : l.difficulty] : '' }, onclick: () => { levelPage = i; showLevels(); } })));
+  const scr = h('div', { class: 'screen dim levels' },
+    h('div', { class: 'corner-l' }, totalsPill()),
     h('h2', {}, 'Select a level'),
     h('div', { class: 'row', style: { flexWrap: 'nowrap', width: '100%', justifyContent: 'center' } },
-      h('button', { class: 'btn round', 'aria-label': 'Previous level', onclick: () => { audio.click(); levelPage = (levelPage - 1 + levels.length) % levels.length; showLevels(); } }, '◀'),
+      h('button', { class: 'btn round', 'aria-label': 'Previous level', onclick: () => go(-1) }, '◀'),
       card,
-      h('button', { class: 'btn round', 'aria-label': 'Next level', onclick: () => { audio.click(); levelPage = (levelPage + 1) % levels.length; showLevels(); } }, '▶')),
-    h('div', { class: 'label' }, `${levelPage + 1} / ${levels.length}`),
-    h('button', { class: 'btn gray', onclick: () => { audio.click(); showMenu(); } }, '← Back')
-  ));
+      h('button', { class: 'btn round', 'aria-label': 'Next level', onclick: () => go(1) }, '▶')),
+    dots,
+    back(showMenu));
+  // keyboard and swipe navigation
+  scr.tabIndex = -1;
+  scr.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'Enter') startLevel(L, false); });
+  let sx = 0; card.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  card.addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); });
+  ui().append(scr);
+  scr.focus();
+  // themed background on the card
+  requestAnimationFrame(() => {
+    const r = bgc.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    bgc.width = Math.max(1, r.width * dpr); bgc.height = Math.max(1, r.height * dpr);
+    const c = bgc.getContext('2d')!; c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const theme = ((THEME_IDS as string[]).includes(L.theme || '') ? L.theme : 'pulse') as ThemeId;
+    drawThemeBackground(theme, c, { W: r.width, H: r.height, scale: r.height / 320, camX: levelPage * 900, camY: 0, mirror: false }, L.colors.bg, 0.3, 1);
+  });
 }
 
 // ---------------------------------------------------------------- start a level
@@ -111,13 +193,12 @@ export async function startLevel(L: LevelData, practice: boolean, extra: Partial
 export function showHud() {
   clearUI();
   const p = app.play!;
-  const hud = h('div', {},
+  const stop = (e: Event) => e.stopPropagation();
+  ui().append(h('div', {},
     h('button', { class: 'btn round hud-pause', 'aria-label': 'Pause', onclick: (e: Event) => { e.stopPropagation(); showPause(); } }, '❚❚'),
     p.practice ? h('div', { class: 'hud-practice' },
-      h('button', { class: 'btn green round', title: 'Place checkpoint (Z)', 'aria-label': 'Place checkpoint', ontouchstart: (e: Event) => e.stopPropagation(), onmousedown: (e: Event) => e.stopPropagation(), onclick: () => p.placeCheckpoint() }, '◆'),
-      h('button', { class: 'btn red round', title: 'Remove checkpoint (X)', 'aria-label': 'Remove checkpoint', ontouchstart: (e: Event) => e.stopPropagation(), onmousedown: (e: Event) => e.stopPropagation(), onclick: () => p.removeCheckpoint() }, '✕')) : null
-  );
-  ui().append(hud);
+      h('button', { class: 'btn green round', title: 'Place checkpoint (Z)', 'aria-label': 'Place checkpoint', ontouchstart: stop, onmousedown: stop, onclick: () => p.placeCheckpoint() }, '◆'),
+      h('button', { class: 'btn red round', title: 'Remove checkpoint (X)', 'aria-label': 'Remove checkpoint', ontouchstart: stop, onmousedown: stop, onclick: () => p.removeCheckpoint() }, '✕')) : null));
 }
 
 export function showPause() {
@@ -130,7 +211,7 @@ export function showPause() {
       save.settings[key] = +(e.target as HTMLInputElement).value; audio.setVolumes(save.settings.music, save.settings.sfx); persist(); } }));
   const pr = progress(p.level.id);
   ui().append(h('div', { class: 'screen dim' },
-    h('div', { class: 'panel col', style: { maxWidth: '420px' } },
+    h('div', { class: 'panel col pop', style: { maxWidth: '420px' } },
       h('h2', { style: { textAlign: 'center' } }, p.level.name),
       h('div', { class: 'label' }, 'Normal'), h('div', { class: 'bar' }, h('i', { style: { width: pr.best + '%' } }), h('b', {}, pr.best + '%')),
       h('div', { class: 'label' }, 'Practice'), h('div', { class: 'bar practice' }, h('i', { style: { width: pr.practice + '%' } }), h('b', {}, pr.practice + '%')),
@@ -142,26 +223,45 @@ export function showPause() {
       h('button', { class: 'btn gray', onclick: () => { audio.stop(); app.play = null; app.exitPlay?.(); } }, '⟵ Exit level'))));
 }
 
+// ---------------------------------------------------------------- results (count-up stats, coins, new best, stars)
 export function showComplete(s: RunStats) {
   input.enabled = false;
   const p = app.play!;
   clearUI();
+  const test = !!p.opts.testMode;
+  const countUp = (el: HTMLElement, to: number, fmt = (n: number) => String(Math.round(n)), delay = 0) => {
+    const t0 = performance.now() + delay;
+    const tick = () => { const u = Math.min(1, Math.max(0, (performance.now() - t0) / 700)); el.textContent = fmt(to * (1 - Math.pow(1 - u, 3))); if (u < 1 && el.isConnected) requestAnimationFrame(tick); };
+    tick();
+  };
+  const a = h('b', {}, '0'), j = h('b', {}, '0'), t = h('b', {}, '0:00');
+  const newBest = !s.practice && !test && s.prevBest < 100;
+  const coinRow = h('div', { class: 'coins big result-coins' }, ...[0, 1, 2].map(i => {
+    const got = (s.coins >> i) & 1, fresh = (s.newCoins >> i) & 1, own = (s.owned >> i) & 1;
+    return h('span', { class: 'cslot' + (got || own ? ' got' : '') + (fresh ? ' fresh' : ''), style: { animationDelay: (0.4 + i * 0.25) + 's' } });
+  }));
   ui().append(h('div', { class: 'screen dim' },
-    h('div', { class: 'panel col', style: { maxWidth: '440px' } },
-      h('h2', { style: { textAlign: 'center', color: s.practice ? '#5dff5d' : '#ffe23c' } }, s.practice ? 'Practice complete!' : 'Level complete!'),
-      h('div', { style: { textAlign: 'center', fontSize: '20px', marginBottom: '6px' } }, p.level.name),
-      h('div', { class: 'stat' }, 'Attempts', h('b', {}, String(s.attempts))),
-      h('div', { class: 'stat' }, 'Jumps', h('b', {}, String(s.jumps))),
-      h('div', { class: 'stat' }, 'Time', h('b', {}, fmtTime(s.time))),
+    h('div', { class: 'panel col results', style: { maxWidth: '460px' } },
+      h('h2', { class: 'res-title', style: { color: s.practice ? '#5dff5d' : '#ffe23c' } }, s.practice ? 'Practice complete!' : 'Level complete!'),
+      h('div', { class: 'row', style: { gap: '10px' } }, faceCanvas(test ? 'Custom' : p.level.difficulty, 44), h('div', { style: { fontSize: '22px', fontWeight: '800' } }, p.level.name)),
+      newBest ? h('div', { class: 'badge new-best' }, 'NEW BEST · 100%') : null,
+      s.starsEarned ? h('div', { class: 'badge stars-earned' }, `+${s.starsEarned} ★`) : null,
+      !s.practice && !test ? coinRow : null,
+      h('div', { class: 'stat' }, 'Attempts', a),
+      h('div', { class: 'stat' }, 'Jumps', j),
+      h('div', { class: 'stat' }, 'Time', t),
       h('div', { class: 'row', style: { marginTop: '10px' } },
         h('button', { class: 'btn green', id: 'replay', onclick: () => { const L = p.level; const o = p.opts; startLevel(L, o.practice, { start: o.start, testMode: o.testMode }, app.exitPlay || undefined); } }, '↻ Replay'),
-        h('button', { class: 'btn gray', onclick: () => { app.play = null; app.exitPlay?.(); } }, o2(p) ? 'Back to editor' : 'Levels')))));
+        h('button', { class: 'btn gray', onclick: () => { app.play = null; app.exitPlay?.(); } }, test ? 'Back to editor' : 'Levels')))));
+  countUp(a, s.attempts, undefined, 200); countUp(j, s.jumps, undefined, 300); countUp(t, s.time, fmtTime, 400);
+  if (s.newCoins) setTimeout(() => audio.coin(), 500);
 }
-const o2 = (p: Play) => !!p.opts.testMode;
 
-// ---------------------------------------------------------------- icons
+// ---------------------------------------------------------------- icon kit (cosmetics with unlock requirements)
+let kitTab: UnlockKind = 'shape';
 export function showIcons() {
   clearUI();
+  const snap = snapshot();
   const prev = h('canvas', { class: 'preview' }) as HTMLCanvasElement;
   const draw = () => {
     const r = prev.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
@@ -170,37 +270,93 @@ export function showIcons() {
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height);
     const modes = ['cube', 'ship', 'ball', 'ufo', 'wave', 'robot', 'spider', 'swing'];
     const step = r.width / modes.length, sc = Math.min(step / 42, r.height / 50);
+    const tt = performance.now() / 1000;
     modes.forEach((m, i) => {
-      c.save(); c.translate(step * (i + 0.5), r.height / 2); c.scale(sc, sc);
+      c.save(); c.translate(step * (i + 0.5), r.height / 2 + Math.sin(tt * 3 + i) * 3); c.scale(sc, sc);
       if (save.icon.glow) { c.shadowColor = save.icon.c2; c.shadowBlur = 10; }
-      drawPlayer(c, m, save.icon, 0, performance.now() / 1000, 1, true); c.restore();
+      drawPlayer(c, m, save.icon, m === 'cube' ? (tt * 90) % 360 : 0, tt, 1, true); c.restore();
     });
   };
-  const shapes = h('div', { class: 'shapes' });
-  for (let i = 0; i < ICON_SHAPES; i++) {
-    const cv = h('canvas', { width: 108, height: 108, class: save.icon.shape === i ? 'sel' : '', 'aria-label': 'Icon ' + (i + 1) }) as HTMLCanvasElement;
-    const c = cv.getContext('2d')!; c.translate(54, 54); c.scale(2.6, 2.6); drawCube(c, i, save.icon.c1, save.icon.c2);
-    cv.onclick = () => { save.icon.shape = i; persist(); audio.click(); showIcons(); };
-    shapes.append(cv);
+  const lockOf = (kind: UnlockKind, id: string | number) => UNLOCKS.find(u => u.kind === kind && u.id === id)!;
+  const tile = (kind: UnlockKind, id: string | number, content: Node, selected: boolean, onPick: () => void) => {
+    const u = lockOf(kind, id), open = isUnlocked(u, snap);
+    const el = h('div', { class: 'kit-tile' + (selected ? ' sel' : '') + (open ? '' : ' locked'), title: open ? u.name : 'Locked: ' + reqText(u.req), role: 'button', 'aria-label': (open ? '' : 'Locked ') + u.name },
+      content, open ? null : h('div', { class: 'lock' }, '🔒'), open ? null : h('div', { class: 'req' }, reqText(u.req).replace('Achievement: ', '🏆 ').replace(/ \(.*\)$/, '')));
+    el.onclick = () => { if (!open) { toast('Locked · ' + reqText(u.req)); return; } onPick(); persist(); setTheme(); audio.click(); showIcons(); };
+    return el;
+  };
+  let grid: HTMLElement;
+  if (kitTab === 'shape') {
+    grid = h('div', { class: 'kit-grid' });
+    for (let i = 0; i < ICON_SHAPES; i++) {
+      const cv = h('canvas', { width: 108, height: 108 }) as HTMLCanvasElement;
+      const c = cv.getContext('2d')!; c.translate(54, 54); c.scale(2.6, 2.6); drawCube(c, i, save.icon.c1, save.icon.c2);
+      grid.append(tile('shape', i, cv, save.icon.shape === i, () => { save.icon.shape = i; }));
+    }
+  } else if (kitTab === 'color') {
+    grid = h('div', { class: 'col' });
+    for (const key of ['c1', 'c2'] as const) {
+      const g = h('div', { class: 'kit-grid colors' });
+      COLORS.forEach((col, i) => g.append(tile('color', i, h('div', { class: 'swatch', style: { background: col } }), save.icon[key] === col, () => { save.icon[key] = col; })));
+      grid.append(h('div', { class: 'label' }, key === 'c1' ? 'Primary colour' : 'Secondary colour'), g);
+    }
+  } else if (kitTab === 'trail') {
+    grid = h('div', { class: 'kit-grid wide' }, ...TRAILS.map(t => tile('trail', t.id, h('div', { class: 'kit-name' }, t.name), save.icon.trail === t.id, () => { save.icon.trail = t.id; })));
+  } else {
+    grid = h('div', { class: 'kit-grid wide' }, ...DEATHS.map(d => tile('death', d.id, h('div', { class: 'kit-name' }, d.name), save.icon.death === d.id, () => { save.icon.death = d.id; })));
   }
-  const sw = (key: 'c1' | 'c2') => h('div', { class: 'swatches' }, ...COLORS.map(col => h('div', {
-    class: 'swatch' + (save.icon[key] === col ? ' sel' : ''), style: { background: col }, role: 'button', 'aria-label': col,
-    onclick: () => { save.icon[key] = col; persist(); setTheme(); audio.click(); showIcons(); } })));
+  const tabBtn = (k: UnlockKind, label: string) => h('button', { class: 'btn small' + (kitTab === k ? ' green' : ' gray'), onclick: () => { kitTab = k; showIcons(); } }, label);
   ui().append(h('div', { class: 'screen dim' },
-    h('h2', {}, 'Icon customizer'),
+    h('div', { class: 'corner-l' }, totalsPill()),
+    h('h2', {}, 'Icon kit'),
     h('div', { class: 'panel col' },
       prev,
-      h('div', { class: 'label' }, 'Cube design'), shapes,
-      h('div', { class: 'label' }, 'Primary colour'), sw('c1'),
-      h('div', { class: 'label' }, 'Secondary colour'), sw('c2'),
-      h('label', { class: 'opt' }, 'Glow', h('input', { type: 'checkbox', checked: save.icon.glow, onchange: (e: Event) => { save.icon.glow = (e.target as HTMLInputElement).checked; persist(); draw(); } }))),
-    h('button', { class: 'btn gray', onclick: () => { audio.click(); showMenu(); } }, '← Back')));
+      h('div', { class: 'row' }, tabBtn('shape', 'Cubes'), tabBtn('color', 'Colours'), tabBtn('trail', 'Trails'), tabBtn('death', 'Death effects')),
+      grid,
+      h('label', { class: 'opt' }, 'Glow', h('input', { type: 'checkbox', checked: save.icon.glow, onchange: (e: Event) => { save.icon.glow = (e.target as HTMLInputElement).checked; persist(); } })),
+      h('div', { class: 'small-note' }, 'Earn ★ by completing levels, collect coins and achievements to unlock more.')),
+    back(showMenu)));
   requestAnimationFrame(draw);
   const iv = setInterval(() => { if (!prev.isConnected) clearInterval(iv); else draw(); }, 50);
 }
 
+// ---------------------------------------------------------------- achievements + stats
+export function showAchievements() {
+  clearUI();
+  const list = h('div', { class: 'ach-list' }, ...ACHIEVEMENTS.map(a => {
+    const got = !!save.achievements[a.id];
+    const rw = a.reward ? a.reward.split(':') : null;
+    const rtxt = rw ? `Unlocks ${rw[0] === 'shape' ? 'a cube design' : rw[0] === 'color' ? 'a colour' : rw[0] === 'trail' ? 'the "' + (TRAILS.find(t => t.id === rw[1])?.name ?? '') + '" trail' : 'the "' + (DEATHS.find(t => t.id === rw[1])?.name ?? '') + '" death effect'}` : '';
+    return h('div', { class: 'ach' + (got ? ' got' : '') }, h('div', { class: 'ach-icon' }, got ? '🏆' : '🔒'),
+      h('div', {}, h('b', {}, a.name), h('div', { class: 'label' }, a.desc), h('div', { class: 'label reward' }, rtxt)));
+  }));
+  ui().append(h('div', { class: 'screen dim' },
+    h('h2', {}, `Achievements ${Object.keys(save.achievements).length}/${ACHIEVEMENTS.length}`),
+    h('div', { class: 'panel' }, list), back(showMenu)));
+}
+
+export function showStats() {
+  clearUI();
+  const s = snapshot(), st = save.stats;
+  const row = (k: string, v: string) => h('div', { class: 'stat' }, k, h('b', {}, v));
+  const per = h('div', { class: 'col', style: { gap: '4px' } }, ...LEVELS.map(L => {
+    const p = progress(L.id);
+    return h('div', { class: 'stat small' }, h('span', {}, L.name), h('span', {}, `${p.best}% · `, coinSlots(p.coins || 0), ` · ${p.attempts} att.`));
+  }));
+  ui().append(h('div', { class: 'screen dim' },
+    h('h2', {}, 'Stats'),
+    h('div', { class: 'panel col', style: { maxWidth: '520px' } },
+      row('Stars', `${s.stars} / ${maxStars()}`), row('Coins', `${s.coins} / ${maxCoins()}`),
+      row('Levels completed', `${s.completed} / ${LEVELS.length}`), row('Achievements', `${Object.keys(save.achievements).length} / ${ACHIEVEMENTS.length}`),
+      row('Attempts', String(st.attempts)), row('Jumps', String(st.jumps)), row('Crashes', String(st.deaths || 0)),
+      row('Practice clears', String(st.practiceClears || 0)), row('Play time', fmtTime(st.playTime || 0)), row('Editor saves', String(st.editorSaves || 0)),
+      h('div', { class: 'label', style: { marginTop: '8px' } }, 'Per level'), per),
+    back(showMenu)));
+  void popcount;
+}
+
 // ---------------------------------------------------------------- settings
-export function showSettings(back: () => void) {
+export function showSettings(backTo: () => void) {
   clearUI();
   const s = save.settings;
   const tog = (label: string, key: 'fps' | 'hitboxes' | 'particles' | 'lowDetail') => h('label', { class: 'opt' }, label,
@@ -220,15 +376,15 @@ export function showSettings(back: () => void) {
         h('button', { class: 'btn small', onclick: () => { download('quadrapulse-save.json', exportSave()); toast('Save exported'); } }, '⬇ Export save'),
         h('button', { class: 'btn small', onclick: async () => {
           const f = await pickFile('.json,application/json'); if (!f) return;
-          try { importSave(await f.text()); applySpin(); audio.setVolumes(save.settings.music, save.settings.sfx); setTheme(); toast('Save imported'); showSettings(back); }
+          try { importSave(await f.text()); applySpin(); audio.setVolumes(save.settings.music, save.settings.sfx); setTheme(); toast('Save imported'); showSettings(backTo); }
           catch (e) { toast('Import failed: ' + (e as Error).message); }
         } }, '⬆ Import save'),
         h('button', { class: 'btn red small', onclick: () => {
           if (!confirm('Reset all progress, icons and settings? Editor levels are kept.')) return;
-          const keep = save.custom; importSave(JSON.stringify({ ...defaultSave(), custom: keep })); setTheme(); toast('Progress reset'); showSettings(back);
+          const keep = save.custom; importSave(JSON.stringify({ ...defaultSave(), custom: keep })); setTheme(); toast('Progress reset'); showSettings(backTo);
         } }, 'Reset progress')),
       h('div', { class: 'small-note' }, 'Your save lives in this browser (localStorage). Export it to back it up or move it to another device.')),
-    h('button', { class: 'btn gray', onclick: () => { audio.click(); back(); } }, '← Back')));
+    back(backTo)));
 }
 
 // ---------------------------------------------------------------- custom song per level
@@ -257,7 +413,7 @@ export function showSongDialog(L: LevelData) {
             } else if (cur) { cur.bpm = +bpm.value || cur.bpm; cur.offset = +off.value || 0; }
             else { toast('Choose a song file first'); return; }
             persist(); toast('Song saved'); showLevels();
-          } catch (e) { toast('Could not read that audio file'); }
+          } catch { toast('Could not read that audio file'); }
         } }, 'Save'),
         cur ? h('button', { class: 'btn red', onclick: async () => { await delSong(L.id); delete save.songs[L.id]; persist(); toast('Back to the built-in song'); showLevels(); } }, 'Use built-in song') : null,
         h('button', { class: 'btn gray', onclick: () => showLevels() }, 'Cancel')),
