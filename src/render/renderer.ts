@@ -318,6 +318,25 @@ export class World {
         c.fillStyle = g; c.fillRect(-11, -14, 22, 26 + beat * 6);
         c.restore(); break;
       }
+      case 'coin': {
+        if (used && !editor) break;
+        const ci = this.C.coinIds.indexOf(o.i);
+        const ghost = !editor && ci >= 0 && (this.ownedCoins >> ci) & 1;
+        const gold = ghost ? '#9fb4d8' : '#ffd23c';
+        const gs = glowSprite(ghost ? '#8090c0' : '#ffc23c');
+        if (gs) { c.globalCompositeOperation = 'lighter'; const a0 = c.globalAlpha; c.globalAlpha = a0 * (ghost ? 0.25 : 0.55 + beat * 0.3); c.drawImage(gs, x - 30, y - 30, 60, 60); c.globalAlpha = a0; c.globalCompositeOperation = 'source-over'; }
+        if (!editor && !ghost && this.chance(5)) this.fx.add({ k: 1, x: x + (Math.random() - 0.5) * 26, y: y + (Math.random() - 0.5) * 26, vy: 20, max: 0.5, s0: 5, s1: 0, col: '#fff2a0' });
+        c.save(); c.translate(x, y + Math.sin(time * 3) * 2);
+        c.scale(Math.max(0.18, Math.abs(Math.cos(time * 2.6))), 1);
+        if (ghost) c.globalAlpha *= 0.55;
+        c.beginPath(); c.arc(0, 0, 14, 0, Math.PI * 2); c.fillStyle = gold; c.fill();
+        c.lineWidth = 2.5; c.strokeStyle = '#000'; c.stroke();
+        c.beginPath(); c.arc(0, 0, 10.5, 0, Math.PI * 2); c.lineWidth = 1.5; c.strokeStyle = ghost ? '#dfe8ff' : '#fff3b0'; c.stroke();
+        c.fillStyle = ghost ? '#6c7ea8' : '#e09a10'; c.fillRect(-5.5, -5.5, 11, 11);
+        c.strokeStyle = '#000'; c.lineWidth = 1.2; c.strokeRect(-5.5, -5.5, 11, 11);
+        c.fillStyle = ghost ? '#dfe8ff' : '#fff3b0'; c.fillRect(-2.5, -2.5, 5, 5);
+        c.restore(); break;
+      }
       case 'portal': {
         const col = PORTAL_COL[o.t] || '#fff';
         c.save(); c.translate(x, y);
@@ -484,6 +503,8 @@ export class World {
   }
 
   holdHint = false;
+  /** coins already owned from earlier runs (drawn as ghosts) */
+  ownedCoins = 0;
 
   drawEffects(c: CanvasRenderingContext2D) { this.fx.draw(c); }
 

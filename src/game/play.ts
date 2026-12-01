@@ -235,6 +235,12 @@ export class Play {
           }
           break;
         case 'flip': this.world.streakUntil[e.pi] = this.world.clock + 0.3; break;
+        case 'coin':
+          fx.flash(e.x, e.y, '#ffd23c', 80, 0.35, 20);
+          fx.ring(e.x, e.y, '#fff3b0', 60, 0.45, 5);
+          fx.sparks(e.x, e.y, '#ffd23c', 22, 300, { life: 0.6, size: 8 });
+          if (!this.opts.demo) audio.coin();
+          break;
         case 'spider': {
           const fy = e.extra as number;
           for (let k = 0; k <= 6; k++) fx.add({ k: 1, x: e.x - k * 2, y: fy + (e.y - fy) * k / 6, max: 0.22, s0: 12, s1: 2, col: hex6(save.icon.c2) });

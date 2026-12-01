@@ -4,8 +4,16 @@ import { Sim, type Compiled } from './sim';
 
 export interface Solution { ok: boolean; K: number; inputs: number[]; maxX: number; nodes: number }
 
-export function solve(C: Compiled, K = 8, maxNodes = 3_000_000): Solution {
+/** mustCoins: bitmask of coins that the winning run has to collect (coin i = i-th coin by x). */
+export function solve(C: Compiled, K = 8, maxNodes = 3_000_000, mustCoins = 0): Solution {
   const root = new Sim(C);
+  const coinX = C.coinIds.map(i => C.objs[i].x);
+  const missedCoin = (s: Sim) => {
+    if (!mustCoins) return false;
+    const px = s.players[0].x;
+    for (let i = 0; i < coinX.length; i++) if ((mustCoins >> i) & 1 && !((s.coins >> i) & 1) && px > coinX[i] + 45) return true;
+    return false;
+  };
   const visited = new Set<string>();
   const stack: { s: Sim; tried: number }[] = [{ s: root, tried: 0 }];
   const path: number[] = [];
@@ -22,13 +30,16 @@ export function solve(C: Compiled, K = 8, maxNodes = 3_000_000): Solution {
     for (let k = 0; k < K; k++) {
       s.step(inp);
       if (s.dead) { ok = false; break; }
-      if (s.done) { path.push(inp); return { ok: true, K, inputs: path.slice(), maxX: C.endX, nodes }; }
+      if (s.done) {
+        if ((s.coins & mustCoins) !== mustCoins) { ok = false; break; }
+        path.push(inp); return { ok: true, K, inputs: path.slice(), maxX: C.endX, nodes };
+      }
     }
     nodes++;
     const p = s.players[0], p2 = s.players[1];
     if (p.x > maxX) maxX = p.x;
-    if (!ok) continue;
-    let key = s.t + '|' + Math.round(p.y) + '|' + Math.round(p.vy * 4) + '|' + p.mode + p.flip + (p.ground ? 1 : 0) +
+    if (!ok || missedCoin(s)) continue;
+    let key = s.coins + ':' + s.t + '|' + Math.round(p.y) + '|' + Math.round(p.vy * 4) + '|' + p.mode + p.flip + (p.ground ? 1 : 0) +
       (s.hold ? 1 : 0) + (s.token ? 1 : 0) + (p.boost ? 1 : 0) + (p.dash ? 1 : 0) + s.speed + (p.mini ? 1 : 0);
     if (p2) key += '|' + Math.round(p2.y) + '|' + Math.round(p2.vy * 4) + p2.flip + (p2.ground ? 1 : 0);
     if (visited.has(key)) continue;

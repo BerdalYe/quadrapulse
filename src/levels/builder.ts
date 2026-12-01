@@ -177,6 +177,73 @@ export class Builder {
     if (hi < rows) this.add('k', x, hi * 30 + 15, { r: 2 });
   }
 
+  /**
+   * winding tunnel for ship / UFO / swing: `centers` = gap centre row per beat (rows of 30 from the floor),
+   * the gap is `height` rows tall; the centre moves at most one row every two columns so it can be flown.
+   * `teeth`: spikes on flat floor/ceiling stretches every n columns (0 = none).
+   */
+  tunnel(b0: number, every: number, centers: number[], height = 4, teeth = 0, rows = 10) {
+    const xs = snap30(this.X(b0)), xe = snap30(this.X(b0 + every * centers.length));
+    let cur = centers[0], col = 0, lastMove = -9;
+    for (let cx = xs; cx < xe; cx += 30, col++) {
+      const bi = Math.min(centers.length - 1, Math.floor((cx - xs) / (xe - xs) * centers.length));
+      const want = centers[bi];
+      if (want !== cur && col - lastMove >= 2) { cur += Math.sign(want - cur); lastMove = col; }
+      const lo = Math.round(cur - height / 2), hi = lo + height;   // free rows: lo .. hi-1
+      for (let r = 0; r < lo; r++) this.add('b', cx + 15, r * 30 + 15);
+      for (let r = hi; r < rows; r++) this.add('b', cx + 15, r * 30 + 15);
+      const flat = col - lastMove >= 3;
+      if (teeth && flat && col % teeth === 0) {
+        if (col % (teeth * 2) === 0) { if (lo >= 0) this.add('ks', cx + 15, lo * 30 + 15); }
+        else if (hi < rows) this.add('ks', cx + 15, (hi - 1) * 30 + 15, { r: 2 });
+      }
+    }
+    return cur;
+  }
+  /** floating saw at beat b, height y (units) */
+  sawAt(b: number, y: number, t = 'saw2') { this.add(t, this.X(b), y); }
+
+  // ---------------- coins (3 per level, each proven collectible by the bot) ----------------
+  /** forced jump over a spike; an optional yellow orb at the apex leads up to a coin, landing zone kept clear */
+  coinOrb(b: number) {
+    const a1 = this.cubeArc(b), dx = this.dxStep(b), x0 = this.X(b);
+    let n = 0; for (let i = 1; i < a1.length; i++) if (a1[i] > a1[n]) n = i;
+    const orbX = x0 + n * dx, orbY = this.gy + 15 + a1[n];
+    this.add('k', x0 + this.jumpDist(b) / 2, this.gy + 15);
+    this.add('oy', orbX, orbY);
+    const sm = this.mini ? 0.8 : 1, s = this.S(b);
+    const a2 = arc(YSTART[s] * sm, CUBEG[s]);
+    let m = 0; for (let i = 1; i < a2.length; i++) if (a2[i] > a2[m]) m = i;
+    this.add('coin', orbX + m * dx, orbY + a2[m]);
+  }
+  /** coin tucked inside a corridor gate, right above its floor spike */
+  coinGate(b: number, lo: number) { this.add('coin', snap30(this.X(b)) + 15, (lo + 1) * 30 + 15); }
+  /** coin on the surface just after a flip beat: you must flip late to grab it */
+  coinLate(b: number, onFloor: boolean, ceil = 240) { this.add('coin', this.X(b) + 22, onFloor ? 15 : ceil - 15); }
+  coin(x: number, y: number) { this.add('coin', x, y); }
+
+  // ---------------- animated decoration ----------------
+  private grp = 100;
+  /** hanging background structures that drop in from above on beat b (move trigger, ease out) */
+  dropIn(b: number, beats = 8, y = 225) {
+    const g = this.grp++;
+    const x0 = snap30(this.X(b)), x1 = this.X(b + beats);
+    for (let x = x0 + 60; x < x1; x += 120 + Math.floor(this.rnd(x, 9) * 3) * 30) {
+      const w = 1 + Math.floor(this.rnd(x, 10) * 3);
+      for (let k = 0; k < w; k++) this.add('bgb', x + k * 30 + 15, y + 180, { g: [g] });
+      this.add('d_chain', x + 15, y + 180 - 35, { g: [g] });
+      this.add('d_dia', x + w * 15, y + 180 - 60, { g: [g] });
+    }
+    this.add('tr_move', this.X(b) - 60, 400, { tg: g, dx: 0, dy: -180, dur: 0.6, ease: 'out' });
+  }
+  /** floating shapes that fade in on beat b (alpha trigger) */
+  fadeIn(b: number, beats = 8) {
+    const g = this.grp++;
+    for (let i = 0; i < beats; i++) this.add(['d_ring', 'd_star', 'deco'][i % 3], this.X(b + i + 0.5), 180 + (i % 3) * 30, { g: [g] });
+    this.add('tr_alpha', this.X(b) - 400, 420, { tg: g, op: 0, dur: 0.01 });
+    this.add('tr_alpha', this.X(b), 420, { tg: g, op: 1, dur: 0.8 });
+  }
+
   // ---------------- wave ----------------
   /** zig-zag tunnel. dirs: string of U/D per segment of segBeats */
   wave(b0: number, b1: number, dirs: string, opts: { segBeats?: number; clr?: number; y0?: number; lo?: number; hi?: number } = {}) {
@@ -215,10 +282,10 @@ export class Builder {
 
   // ---------------- ball / spider ----------------
   /** flips at the given beats; spikes on the surface the player just left. Bounds 0..240. */
-  flipper(kind: 'ball' | 'spider', flips: number[], endB: number, opts: { early?: number; late?: number; padAt?: number[] } = {}) {
+  flipper(kind: 'ball' | 'spider', flips: number[], endB: number, opts: { early?: number; late?: number; padAt?: number[]; clear?: number } = {}) {
     const ceil = 240;
     const hs = this.mini ? (kind === 'spider' ? 8.1 : 9) : (kind === 'spider' ? 13.5 : 15);
-    let transit = 0, clearAfter = 30;
+    let transit = 0, clearAfter = opts.clear ?? 30;
     if (kind === 'ball') {
       const s = this.S(flips[0]), sm = this.mini ? 0.8 : 1;
       const dist = ceil - 2 * hs;
@@ -291,6 +358,8 @@ export class Builder {
   build(meta: { id: string; name: string; difficulty: string; stars: number; song: SongSpec; colors: LevelData['colors']; endBeat: number; theme?: string }): LevelData {
     this.setH(this.X(meta.endBeat), 0);
     this.autoDecorate();
+    const coins = this.objs.filter(o => o.t === 'coin').length;
+    if (coins !== 3) throw new Error(`${meta.id}: expected 3 coins, found ${coins}`);
     const endX = Math.round(this.X(meta.endBeat));
     this.objs.sort((a, b) => a.x - b.x || a.y - b.y);
     return { id: meta.id, name: meta.name, difficulty: meta.difficulty, stars: meta.stars, song: meta.song,
@@ -324,6 +393,7 @@ export function events(L: Builder, b0: number, step: number, list: string[]) {
         case 'rs2': L.robotSpikes(b, 2, 20); break;
         case 'rl': L.robotSpikes(b, +(arg || 4), 67); break;
         case 'ru': L.robotUp(b, +(arg || 2)); break;
+        case 'co': L.coinOrb(b); break;
         default: throw new Error('unknown event ' + op);
       }
     }

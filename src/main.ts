@@ -65,9 +65,9 @@ requestAnimationFrame(loop);
   async botPlay(levelIndex: number, seconds = 0) {
     const { LEVELS } = await import('./levels');
     const { Play } = await import('./game/play');
-    const sols = import.meta.glob('./levels/data/*.solution.json', { eager: true }) as Record<string, any>;
+    const { solutionFor } = await import('./levels');
     const L = LEVELS[levelIndex];
-    const sol = sols[`./levels/data/${L.id}.solution.json`];
+    const sol = solutionFor(L.id) as any;
     const { unrle } = await import('./engine/solver');
     const p = new Play(L, { practice: false, testMode: true, demo: { inputs: unrle(sol.rle), K: sol.K } });
     for (let i = 0; i < seconds * 240 && !p.sim.dead && !p.sim.done; i++) p.sim.step(!!unrle(sol.rle)[Math.floor(p.sim.t / sol.K)]);

@@ -7,6 +7,8 @@ import { TPS } from '../src/engine/constants';
 import { LEVELS } from '../src/levels';
 import { designs } from '../src/levels/designs';
 
+it('ships 10 main levels', () => { expect(LEVELS.length).toBe(10); });
+
 describe.each(LEVELS.map(l => [l.id, l] as const))('level %s', (id, L) => {
   const C = compile(L);
   it('recorded bot inputs beat the level and pass through every portal', () => {
@@ -19,6 +21,14 @@ describe.each(LEVELS.map(l => [l.id, l] as const))('level %s', (id, L) => {
     const secs = end.t / TPS;
     expect(secs).toBeGreaterThanOrEqual(60);
     expect(secs).toBeLessThanOrEqual(90);
+  });
+  it('has 3 coins and a recorded winning run that collects all of them', () => {
+    expect(C.coinIds.length).toBe(3);
+    const sol = JSON.parse(readFileSync(`src/levels/data/${id}.solution.json`, 'utf8'));
+    expect(sol.coinsRle).toBeTruthy();
+    const end = replay(C, { K: sol.K, inputs: unrle(sol.coinsRle) });
+    expect(end.done).toBe(true);
+    expect(end.coins).toBe(7);
   });
   it('bot can solve it from scratch with human-scale timing (inputs change at most 30x/s)', () => {
     const sol = solve(C, 8);

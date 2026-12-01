@@ -2,9 +2,9 @@
 // and decoration look. All procedural and original. Shapes vary per theme, not just colour.
 import type { RGB } from '../levels/types';
 
-export type ThemeId = 'pulse' | 'meadow' | 'circuit' | 'spire';
-export const THEME_IDS: ThemeId[] = ['pulse', 'meadow', 'circuit', 'spire'];
-export const THEME_NAMES: Record<ThemeId, string> = { pulse: 'Pulse (classic)', meadow: 'Neon meadow', circuit: 'Circuit board', spire: 'Storm spires' };
+export type ThemeId = 'pulse' | 'meadow' | 'circuit' | 'spire' | 'sunset' | 'deep' | 'neon';
+export const THEME_IDS: ThemeId[] = ['pulse', 'meadow', 'circuit', 'spire', 'sunset', 'deep', 'neon'];
+export const THEME_NAMES: Record<ThemeId, string> = { pulse: 'Pulse (classic)', meadow: 'Neon meadow', circuit: 'Circuit board', spire: 'Storm spires', sunset: 'Sunset dunes', deep: 'Deep water', neon: 'Neon grid' };
 
 export interface BgView { W: number; H: number; scale: number; camX: number; camY: number; mirror: boolean }
 
@@ -31,6 +31,9 @@ export function drawThemeBackground(theme: ThemeId, c: CanvasRenderingContext2D,
     case 'meadow': return meadowBg(c, v, bg, beat, time);
     case 'circuit': return circuitBg(c, v, bg, beat, time);
     case 'spire': return spireBg(c, v, bg, beat, time);
+    case 'sunset': return sunsetBg(c, v, bg, beat, time);
+    case 'deep': return deepBg(c, v, bg, beat, time);
+    case 'neon': return neonBg(c, v, bg, beat, time);
     default: return pulseBg(c, v, bg, beat, time);
   }
 }
@@ -179,6 +182,107 @@ function spireBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, 
   c.stroke();
 }
 
+function sunsetBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
+  sky(c, v, darken(bg, 0.35), mix(bg, [255, 170, 90], 0.45));
+  // big striped sun
+  const sx = v.W * 0.68 - layerOffset(v, 0.01) % (v.W * 2), sy = v.H * 0.52 + v.camY * 0.01 * v.scale, r = Math.min(v.W, v.H) * (0.22 + beat * 0.01);
+  const g = c.createLinearGradient(0, sy - r, 0, sy + r);
+  g.addColorStop(0, css(mix(bg, [255, 240, 160], 0.85))); g.addColorStop(1, css(mix(bg, [255, 90, 120], 0.7)));
+  c.save(); c.beginPath(); c.arc(sx, sy, r, 0, Math.PI * 2); c.clip();
+  c.fillStyle = g; c.fillRect(sx - r, sy - r, r * 2, r * 2);
+  c.fillStyle = css(mix(bg, [255, 170, 90], 0.45));
+  for (let i = 0; i < 6; i++) { const yy = sy + r * (0.1 + i * 0.16), hh = r * (0.02 + i * 0.018); c.fillRect(sx - r, yy, r * 2, hh); }
+  c.restore();
+  const gl = c.createRadialGradient(sx, sy, r * 0.8, sx, sy, r * 1.8); gl.addColorStop(0, css([255, 200, 140], 0.18 + beat * 0.08)); gl.addColorStop(1, css([255, 200, 140], 0));
+  c.fillStyle = gl; c.fillRect(0, 0, v.W, v.H);
+  // dunes
+  [{ k: 0.07, base: 0.66, amp: 0.05, d: 0.25, f: 0.0016 }, { k: 0.15, base: 0.74, amp: 0.06, d: 0.42, f: 0.0026 }, { k: 0.3, base: 0.84, amp: 0.05, d: 0.6, f: 0.004 }].forEach((L, li) => {
+    const o = layerOffset(v, L.k) / v.scale, yOff = v.camY * L.k * 0.5 * v.scale;
+    c.beginPath(); c.moveTo(0, v.H);
+    for (let x = 0; x <= v.W + 16; x += 16) {
+      const wx = x / v.scale + o;
+      const ph = wx * L.f + li * 3;
+      c.lineTo(x, v.H * L.base + yOff - v.H * L.amp * (Math.abs(Math.sin(ph)) * 1.2 + Math.sin(ph * 2.3) * 0.3));
+    }
+    c.lineTo(v.W, v.H); c.closePath();
+    c.fillStyle = css(darken(mix(bg, [120, 40, 90], 0.4), L.d)); c.fill();
+    c.strokeStyle = css([255, 200, 150], 0.15 + beat * 0.1); c.lineWidth = 2; c.stroke();
+  });
+  // birds / embers
+  const es = 90, eo = layerOffset(v, 0.35);
+  for (let i = Math.floor(eo / es) - 1; i < Math.floor(eo / es) + v.W / es + 2; i++) {
+    if (hash(i, 31) > 0.35) continue;
+    const x = i * es - eo, y = v.H * (0.15 + hash(i, 32) * 0.4) + Math.sin(time * 2 + i) * 5;
+    c.strokeStyle = css(darken(bg, 0.5), 0.45); c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x - 6, y); c.quadraticCurveTo(x - 3, y - 4 - Math.sin(time * 8 + i) * 2, x, y); c.quadraticCurveTo(x + 3, y - 4 - Math.sin(time * 8 + i) * 2, x + 6, y); c.stroke();
+  }
+}
+
+function deepBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
+  sky(c, v, mix(bg, [120, 220, 255], 0.3), darken(bg, 0.45));
+  // light rays from the surface
+  c.save(); c.globalCompositeOperation = 'lighter';
+  const rs = 220, ro = layerOffset(v, 0.05);
+  for (let i = Math.floor(ro / rs) - 1; i < Math.floor(ro / rs) + v.W / rs + 2; i++) {
+    const x = i * rs - ro + hash(i, 41) * rs, w = 30 + hash(i, 42) * 60, sway = Math.sin(time * 0.5 + i) * 30;
+    const g = c.createLinearGradient(0, 0, 0, v.H * 0.8);
+    g.addColorStop(0, css([200, 245, 255], 0.12 + beat * 0.05)); g.addColorStop(1, css([200, 245, 255], 0));
+    c.fillStyle = g; c.beginPath(); c.moveTo(x, 0); c.lineTo(x + w, 0); c.lineTo(x + w * 2 + sway, v.H * 0.8); c.lineTo(x + w * 0.4 + sway, v.H * 0.8); c.closePath(); c.fill();
+  }
+  c.restore();
+  // swaying seaweed silhouettes (2 layers)
+  for (const [k, span, d, hmax, li] of [[0.12, 60, 0.35, 0.32, 0], [0.26, 90, 0.55, 0.45, 1]] as const) {
+    const o = layerOffset(v, k), yOff = v.camY * k * 0.5 * v.scale;
+    c.strokeStyle = css(darken(bg, d)); c.lineWidth = li ? 9 : 6; c.lineCap = 'round';
+    c.beginPath();
+    for (let i = Math.floor(o / span) - 1; i < Math.floor(o / span) + v.W / span + 2; i++) {
+      if (hash(i, 43 + li) > 0.6) continue;
+      const x = i * span - o + hash(i, 44) * span, base = v.H + 10 + yOff * 0, h = v.H * (0.15 + hash(i, 45) * hmax);
+      c.moveTo(x, base);
+      for (let k2 = 1; k2 <= 6; k2++) c.lineTo(x + Math.sin(time * 1.4 + i + k2 * 0.7) * k2 * 3, base - h * k2 / 6);
+    }
+    c.stroke();
+  }
+  // bubbles
+  const bs = 50, bo = layerOffset(v, 0.4);
+  c.strokeStyle = css([220, 250, 255], 0.35); c.lineWidth = 1.5;
+  for (let i = Math.floor(bo / bs) - 1; i < Math.floor(bo / bs) + v.W / bs + 2; i++) {
+    if (hash(i, 46) > 0.4) continue;
+    const sp = 30 + hash(i, 47) * 40, y = v.H - ((time * sp + hash(i, 48) * v.H) % (v.H * 1.1));
+    const x = i * bs - bo + Math.sin(time * 2 + i) * 6, r = 2 + hash(i, 49) * 5 + beat * 1.5;
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke();
+  }
+}
+
+function neonBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, time: number) {
+  sky(c, v, darken(bg, 0.7), mix(bg, [255, 60, 200], 0.25));
+  // wireframe mountains
+  const o = layerOffset(v, 0.06) / v.scale, hz = v.H * 0.62 + v.camY * 0.03 * v.scale;
+  c.beginPath(); c.moveTo(0, hz);
+  for (let x = 0; x <= v.W + 40; x += 40) {
+    const wx = Math.floor((x / v.scale + o) / (40 / v.scale));
+    c.lineTo(x - ((o * v.scale) % 40), hz - v.H * 0.25 * hash(wx, 51) * (0.4 + 0.6 * hash(wx, 52)));
+  }
+  c.lineTo(v.W + 40, hz); c.closePath();
+  c.fillStyle = css(darken(bg, 0.6)); c.fill();
+  c.strokeStyle = css(mix(bg, [255, 80, 220], 0.6), 0.5 + beat * 0.3); c.lineWidth = 2; c.stroke();
+  // perspective grid floor
+  c.save(); c.beginPath(); c.rect(0, hz, v.W, v.H - hz); c.clip();
+  c.fillStyle = css(darken(bg, 0.75)); c.fillRect(0, hz, v.W, v.H - hz);
+  c.strokeStyle = css(mix(bg, [80, 240, 255], 0.6), 0.35 + beat * 0.35); c.lineWidth = 1.5;
+  c.beginPath();
+  const vx = v.W / 2, scroll = (v.camX * 0.6 * v.scale) % 80;
+  for (let i = -20; i <= 20; i++) { const x = vx + (i * 80 - scroll) * 4; c.moveTo(vx + (x - vx) * 0.05, hz); c.lineTo(x, v.H); }
+  const ph = (time * 1.2) % 1;
+  for (let j = 0; j < 9; j++) { const u = Math.pow((j + ph) / 9, 2.2), y = hz + (v.H - hz) * u; c.moveTo(0, y); c.lineTo(v.W, y); }
+  c.stroke(); c.restore();
+  // stars
+  for (let i = 0; i < 40; i++) {
+    const x = (hash(i, 53) * v.W * 1.5 - layerOffset(v, 0.01)) % v.W, y = hash(i, 54) * hz * 0.8;
+    c.fillStyle = `rgba(255,255,255,${0.2 + 0.4 * Math.abs(Math.sin(time + i))})`; c.fillRect((x + v.W) % v.W, y, 2, 2);
+  }
+}
+
 // ------------------------------------------------------------------ ground decoration (world space, y up)
 /** extra detail drawn on the floor bar, just below its top edge yEdge, between world x0..x1 */
 export function drawThemeGround(theme: ThemeId, c: CanvasRenderingContext2D, x0: number, x1: number, yEdge: number, gr: RGB, line: RGB, beat: number) {
@@ -213,6 +317,34 @@ export function drawThemeGround(theme: ThemeId, c: CanvasRenderingContext2D, x0:
         c.fillStyle = lit ? css(line, 0.35 + 0.6 * beat) : css(lighten(gr, 0.3), 0.6);
         c.fillRect(x + 10, yEdge - 20, 6, 6); c.fillRect(x + 22, yEdge - 20, 6, 6);
       }
+      break;
+    }
+    case 'sunset': {
+      c.fillStyle = css(lighten(gr, 0.1));
+      c.beginPath();
+      for (let x = Math.floor(x0 / 60) * 60; x < x1; x += 60) { c.moveTo(x, yEdge); c.quadraticCurveTo(x + 30, yEdge - 10, x + 60, yEdge); }
+      c.fill();
+      c.strokeStyle = css(lighten(gr, 0.25), 0.5); c.lineWidth = 2; c.beginPath();
+      for (let x = Math.floor(x0 / 45) * 45; x < x1; x += 45) { c.moveTo(x, yEdge - 22); c.quadraticCurveTo(x + 12, yEdge - 18, x + 24, yEdge - 22); }
+      c.stroke();
+      break;
+    }
+    case 'deep': {
+      c.fillStyle = css(lighten(gr, 0.12));
+      for (let x = Math.floor(x0 / 30) * 30; x < x1; x += 30) {
+        const i = x / 30 | 0;
+        if (hash(i, 95) < 0.5) { c.beginPath(); c.arc(x + 15, yEdge - 6, 4 + hash(i, 96) * 5, 0, Math.PI * 2); c.fill(); }
+      }
+      c.strokeStyle = css(line, 0.25 + beat * 0.3); c.lineWidth = 2; c.beginPath();
+      for (let x = Math.floor(x0 / 40) * 40; x < x1; x += 40) { c.moveTo(x, yEdge - 30); c.quadraticCurveTo(x + 10, yEdge - 26, x + 20, yEdge - 30); c.quadraticCurveTo(x + 30, yEdge - 34, x + 40, yEdge - 30); }
+      c.stroke();
+      break;
+    }
+    case 'neon': {
+      c.strokeStyle = css(line, 0.3 + beat * 0.4); c.lineWidth = 1.5; c.beginPath();
+      for (let x = Math.floor(x0 / 30) * 30; x < x1; x += 30) { c.moveTo(x, yEdge); c.lineTo(x - 30, yEdge - 60); }
+      for (let y = yEdge - 15; y > yEdge - 70; y -= 15) { c.moveTo(x0, y); c.lineTo(x1, y); }
+      c.stroke();
       break;
     }
     case 'spire': {
@@ -255,6 +387,22 @@ export function blockDetail(theme: ThemeId, p: Path2D, l: number, b: number, w: 
       else { p.moveTo(l + w / 2 + 3, b + h / 2); p.arc(l + w / 2, b + h / 2, 3, 0, Math.PI * 2); }
       break;
     }
+    case 'sunset': {
+      p.moveTo(l + 4, b + h - 8); p.lineTo(l + w - 4, b + h - 8);
+      p.moveTo(l + 4, b + h / 2 - 2); p.lineTo(l + w - 4, b + h / 2 - 2);
+      p.moveTo(l + w / 2, b + 4); p.lineTo(l + w / 2, b + h / 2 - 2);
+      break;
+    }
+    case 'deep': {
+      p.moveTo(l + w / 2 + 7, b + h / 2); p.arc(l + w / 2, b + h / 2, 7, 0, Math.PI * 2);
+      p.moveTo(l + 8, b + 7); p.arc(l + 6, b + 7, 2, 0, Math.PI * 2);
+      break;
+    }
+    case 'neon': {
+      p.rect(l + 4, b + 4, w - 8, h - 8);
+      p.moveTo(l + 4, b + 4); p.lineTo(l + w - 4, b + h - 4);
+      break;
+    }
     case 'spire': {
       p.moveTo(l + 4, b + 4); p.lineTo(l + w - 4, b + h - 4);
       p.moveTo(l + 4, b + h / 2); p.lineTo(l + w / 2, b + h - 4);
@@ -272,6 +420,9 @@ export function themeAccent(theme: ThemeId, line: RGB, bg: RGB): RGB {
     case 'meadow': return mix(line, [255, 240, 160], 0.4);
     case 'circuit': return mix(line, [120, 255, 230], 0.5);
     case 'spire': return mix(line, [190, 160, 255], 0.5);
+    case 'sunset': return mix(line, [255, 190, 120], 0.5);
+    case 'deep': return mix(line, [140, 240, 255], 0.5);
+    case 'neon': return mix(line, [255, 90, 230], 0.5);
     default: return lighten(bg, 0.6);
   }
 }

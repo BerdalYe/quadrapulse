@@ -350,3 +350,29 @@ describe('cube spin setting', () => {
     expect(Math.abs(s.players[0].rot)).toBe(180);
   });
 });
+
+describe('coins', () => {
+  it('a coin on the path is collected and recorded by index', () => {
+    const s = sim([{ t: 'coin', x: 200, y: 15 }, { t: 'coin', x: 400, y: 200 }]);
+    s.ev = [];
+    run(s, 240);
+    expect(s.coins).toBe(1);               // first coin only; the second is out of reach
+    expect(s.ev.some(e => e.type === 'coin')).toBe(true);
+  });
+  it('coins survive a checkpoint clone but not a restart', () => {
+    const s = sim([{ t: 'coin', x: 100, y: 15 }]);
+    run(s, 120);
+    expect(s.clone().coins).toBe(1);
+    expect(new Sim(s.C).coins).toBe(0);
+  });
+  it('the bot proves a raised coin is collectible (needs a jump at the right time)', async () => {
+    const { solve, replay } = await import('../src/engine/solver');
+    const C = compile(lvl([{ t: 'coin', x: 600, y: 75 }], { endX: 1200 }));
+    const plain = solve(C, 8);
+    expect(plain.ok).toBe(true);
+    expect(replay(C, plain).coins).toBe(0);  // releasing all the way misses it
+    const sol = solve(C, 8, 3_000_000, 1);
+    expect(sol.ok).toBe(true);
+    expect(replay(C, sol).coins).toBe(1);
+  });
+});

@@ -1,21 +1,25 @@
-// The three main levels, designed on the beat. Run `npm run levels` to export them to src/levels/data/*.json.
+// Main levels, designed on the beat. Run `npm run levels` to export them to src/levels/data/*.json.
 import { Builder, events } from '../builder';
 import type { LevelData, RGB } from '../types';
 
-const C = {
+export const C = {
   blue: [[20, 60, 160], [10, 40, 120]], cyan: [[0, 120, 150], [0, 80, 110]], violet: [[90, 30, 160], [60, 15, 120]],
   magenta: [[160, 20, 120], [110, 10, 90]], orange: [[190, 80, 10], [130, 50, 5]], green: [[20, 130, 60], [10, 90, 40]],
   red: [[170, 20, 30], [110, 10, 20]], teal: [[10, 140, 120], [5, 95, 85]], gold: [[170, 130, 10], [120, 90, 5]],
-  night: [[25, 20, 70], [15, 10, 50]]
+  night: [[25, 20, 70], [15, 10, 50]],
+  sunset: [[150, 50, 90], [90, 30, 60]], dusk: [[110, 40, 120], [70, 20, 80]], ocean: [[10, 80, 140], [5, 45, 95]],
+  abyss: [[10, 25, 70], [5, 12, 45]], lime: [[80, 140, 20], [45, 95, 10]], pink: [[200, 60, 140], [130, 30, 90]],
+  ice: [[50, 130, 190], [25, 85, 140]], crimson: [[120, 10, 45], [70, 5, 25]], ink: [[22, 18, 40], [12, 10, 24]],
+  amber: [[200, 110, 20], [140, 70, 10]]
 } as Record<string, [RGB, RGB]>;
 
-function colors(L: Builder, b: number, name: string, pulse = true) {
+export function colors(L: Builder, b: number, name: string, pulse = true) {
   const [bg, gr] = C[name];
   L.color(b, 'bg', bg); L.color(b, 'gr', gr);
   if (pulse) L.pulse(b, 'bg', [255, 255, 255], 0.35);
 }
 
-function gates(L: Builder, b0: number, every: number, los: number[], gap: number) {
+export function gates(L: Builder, b0: number, every: number, los: number[], gap: number) {
   los.forEach((lo, i) => L.gate(b0 + i * every, lo, lo + gap));
   const last = los[los.length - 1];
   return 15 + (last + last + gap) * 15; // centre of the last gap (y units)
@@ -27,11 +31,12 @@ export function easy(): LevelData {
   // intro 0-7 ; cube 8-39
   L.decoIntro(0, 8); L.decoAir(8, 40, ['d_ring', 'd_star', 'd_dia'], 2);
   L.decoCorridor(42, 70); L.decoAir(72, 96, ['d_ring', 'd_star'], 2); L.decoAir(128, 144, ['d_dia', 'deco'], 2);
-  events(L, 8, 2, ['s', '.', 's', '.', 's2', '.', 's', '.', 'u', '.', 's', '.', 'd', '.', 'slab', '.']);
+  events(L, 8, 2, ['s', '.', 's', '.', 's2', 'co', '.', '.', 'u', '.', 's', '.', 'd', '.', 'slab', '.']);
   // ship 40-71 (drop)
   colors(L, 40, 'violet');
   L.portal(40, 'm_ship', 45);
   const cy = gates(L, 42, 2, [1, 2, 3, 3, 2, 1, 1, 2, 3, 4, 3, 2, 2, 3], 5);
+  L.coinGate(54, 1);
   // cube with orbs & pads 72-95
   colors(L, 72, 'cyan', false);
   L.portal(72, 'm_cube', cy);
@@ -40,6 +45,7 @@ export function easy(): LevelData {
   colors(L, 96, 'magenta');
   L.portal(96, 'm_ball', 45);
   L.flipper('ball', [98, 100, 102, 104, 106, 108, 110, 112, 114, 116, 118, 120, 122, 124], 128, { early: 70 });
+  L.coinLate(110, true);
   // slow outro 128-143
   colors(L, 128, 'blue', false);
   L.portal(128, 'm_cube', 45); L.speed(128, 0);
@@ -62,11 +68,12 @@ export function normal(): LevelData {
   const L = new Builder(140, 1);
   L.decoIntro(0, 8); L.decoAir(8, 32, ['d_ring', 'deco', 'd_star'], 2);
   L.decoCorridor(34, 54); L.decoAir(56, 72, ['d_dia', 'd_star'], 2); L.decoAir(96, 120, ['deco', 'd_ring'], 2); L.decoCorridor(138, 166); L.decoAir(168, 176);
-  events(L, 8, 2, ['s', '.', 's2', '.', 'u', 's', 'd', '.', 'p', '.', 's2', '.']);
+  events(L, 8, 2, ['s', '.', 's2', '.', 'u', 's', 'd', 'co', 'p', '.', 's2', '.']);
   // UFO 32-55
   colors(L, 32, 'teal');
   L.portal(32, 'm_ufo', 45);
   let cy = gates(L, 34, 2, [1, 2, 2, 3, 3, 2, 1, 2, 3, 3, 2], 5);
+  L.coinGate(46, 1);
   // fast cube 56-71
   colors(L, 56, 'orange', false);
   L.portal(56, 'm_cube', cy); L.speed(56, 2, cy);
@@ -84,6 +91,7 @@ export function normal(): LevelData {
   L.portal(120, 'm_ball', 45); L.portal(120, 'z_mini', 45);
   L.mini = true;
   L.flipper('ball', [122, 124, 126, 128, 130, 132], 136, { early: 60, padAt: [128] });
+  L.coinLate(126, true);
   L.mini = false;
   // ship with gravity flip 136-167
   colors(L, 136, 'red');
@@ -113,16 +121,18 @@ export function hard(): LevelData {
   // fast cube 8-31
   colors(L, 8, 'orange', false);
   L.speed(8, 2, 45);
-  events(L, 10, 2, ['s2', '.', 's3', '.', 'u', 's', 'd', 'o:or', '.', '.', 'X', '.']);
+  events(L, 10, 2, ['s2', '.', 's3', '.', 'u', 's', 'd', 'o:or', '.', 'co', 'X', '.']);
   // ship 32-55
   colors(L, 32, 'red');
   L.portal(32, 'm_ship', 45);
   let cy = gates(L, 34, 1, [1, 1, 2, 3, 3, 4, 4, 3, 2, 2, 1, 2, 3, 4, 4, 3, 3, 2, 2, 1, 1], 4);
+  L.coinGate(44, 1);
   // spider 56-79
   colors(L, 56, 'violet');
   L.portal(56, 'm_spider', cy);
   const sf: number[] = []; for (let b = 58; b < 78; b++) sf.push(b);
-  L.flipper('spider', sf, 80, { early: 45 });
+  L.flipper('spider', sf, 80, { early: 34, clear: 20 });
+  L.coinLate(62, true);
   // mini wave 80-95
   colors(L, 80, 'cyan');
   L.portal(80, 'm_wave', 45); L.portal(80, 'z_mini', 45); L.speed(80, 1, 45);
@@ -168,4 +178,6 @@ export function hard(): LevelData {
   });
 }
 
-export const designs = [easy, normal, hard];
+import { skyLanterns, tidalDrift, afterglowRun, gridlock, prismEngine, midnightOverdrive, finalFrequency } from './more';
+/** in level-select order (difficulty curve) */
+export const designs = [easy, skyLanterns, normal, tidalDrift, afterglowRun, hard, gridlock, prismEngine, midnightOverdrive, finalFrequency];

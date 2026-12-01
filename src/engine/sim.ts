@@ -14,6 +14,7 @@ export interface CTrig { i: number; x: number; t: string; src: LObj; durSteps: n
 export interface Compiled {
   objs: CObj[]; cols: CObj[][]; dyn: CObj[]; CW: number; ncol: number; endX: number;
   trigs: CTrig[]; moveTrigs: CTrig[];
+  coinIds: number[];                                     // object index of coin 0,1,2... (ordered by x)
   startMode: Mode; startSpeed: number; qid: number; level: LevelData;
 }
 
@@ -49,6 +50,7 @@ export function compile(level: LevelData): Compiled {
     if (o.x > maxX) maxX = o.x;
   }
   trigs.sort((a, b) => a.x - b.x);
+  const coinIds = objs.filter(o => o.k === 'coin').sort((a, b) => a.x - b.x).map(o => o.i);
   trigs.forEach((t, i) => (t.i = i));
   const endX = level.endX || maxX + 300;
   const CW = 60, ncol = Math.ceil((endX + 900) / CW) + 2;
@@ -62,7 +64,7 @@ export function compile(level: LevelData): Compiled {
     for (let c = a; c <= b; c++) cols[c].push(o);
   }
   return {
-    objs, cols, dyn, CW, ncol, endX, trigs, moveTrigs: trigs.filter(t => t.t === 'tr_move'),
+    objs, cols, dyn, CW, ncol, endX, trigs, moveTrigs: trigs.filter(t => t.t === 'tr_move'), coinIds,
     startMode: level.startMode ?? 'cube', startSpeed: level.startSpeed ?? 1, qid: 1, level
   };
 }
@@ -99,6 +101,7 @@ export class Sim {
   static spin = 1;
   C: Compiled; t = 0; speed: number; mirror = 0; hold = false; token = false; used: Uint8Array;
   dead = false; done = false; jumps = 0; dual = false; dualCy = 135; players: Player[];
+  coins = 0;                                              // bitmask of coins picked up this run
   trigAct: Int32Array; nextTrig = 0; ev: SimEvent[] | null = null;
   groupOff: Record<number, { x: number; y: number }> = {};
 
@@ -127,7 +130,7 @@ export class Sim {
   clone(): Sim {
     const s: Sim = Object.create(Sim.prototype);
     s.C = this.C; s.t = this.t; s.speed = this.speed; s.mirror = this.mirror; s.hold = this.hold; s.token = this.token;
-    s.used = this.used.slice(); s.dead = this.dead; s.done = this.done; s.jumps = this.jumps; s.dual = this.dual; s.dualCy = this.dualCy;
+    s.used = this.used.slice(); s.dead = this.dead; s.done = this.done; s.jumps = this.jumps; s.dual = this.dual; s.dualCy = this.dualCy; s.coins = this.coins;
     s.players = this.players.map(copyPlayer); s.ev = null;
     s.trigAct = this.trigAct.slice(); s.nextTrig = this.nextTrig; s.groupOff = {};
     for (const k in this.groupOff) s.groupOff[k] = { ...this.groupOff[k] };
@@ -314,6 +317,7 @@ export class Sim {
     // ---------- hazards / orbs / pads / portals (outer box)
     const L = p.x - h, R = p.x + h, B = p.y - h, T = p.y + h;
     const used = this.used;
+    const self = this;
     let hitOrb: CObj | null = null, hitPad: CObj | null = null, portals: CObj[] | null = null;
     this.query(L, R, B, T, o => {
       switch (o.k) {
@@ -328,6 +332,9 @@ export class Sim {
         case 'orb': if (!used[o.i] && !hitOrb) hitOrb = o; break;
         case 'pad': if (!used[o.i] && !hitPad) hitPad = o; break;
         case 'portal': if (!used[o.i]) (portals || (portals = [])).push(o); break;
+        case 'coin':
+          if (!used[o.i]) { used[o.i] = 1; const ci = self.C.coinIds.indexOf(o.i); if (ci >= 0) self.coins |= 1 << ci; self.emit('coin', p, ci); }
+          break;
       }
     });
     if (dead) { this.kill(p); return consumed; }

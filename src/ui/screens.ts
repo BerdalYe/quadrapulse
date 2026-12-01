@@ -11,7 +11,7 @@ import { input } from '../input/input';
 import { drawCube, drawPlayer, ICON_SHAPES } from '../render/icons';
 import { songLength } from '../audio/audio';
 import { unrle } from '../engine/solver';
-import easySol from '../levels/data/neon-meadow.solution.json';
+import { solutionFor } from '../levels';
 
 const MENU_SONG = { bpm: 128, root: 53, seed: 5, prog: [0, 5, 3, 4], lead: 'triangle' as const, sections: [{ bars: 4, e: 0 }, { bars: 8, e: 1 }, { bars: 8, e: 4 }] };
 const COLORS = ['#7dff3a', '#3af2ff', '#ff5ad1', '#ffe23c', '#ff8a2a', '#ff3c3c', '#a35aff', '#3c7dff', '#ffffff', '#20e0a0', '#ffb4e6', '#9cff9c', '#ffd27a', '#5a5a7a', '#202030', '#00b0ff'];
@@ -23,7 +23,7 @@ function setTheme() { document.documentElement.style.setProperty('--c1', save.ic
 // ---------------------------------------------------------------- attract mode behind the menus
 export function startDemo() {
   if (app.demo) return;
-  app.demo = new Play(LEVELS[0], { practice: false, testMode: true, demo: { inputs: unrle(easySol.rle), K: easySol.K } });
+  app.demo = new Play(LEVELS[0], { practice: false, testMode: true, demo: { inputs: unrle(solutionFor(LEVELS[0].id).rle), K: solutionFor(LEVELS[0].id).K } });
 }
 export function menuMusic() {
   if (!app.menuMusic || app.menuPlaying) return;
