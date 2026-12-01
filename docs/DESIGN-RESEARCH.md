@@ -37,3 +37,36 @@ These notes cover level craft and retention. Physics are covered in `RESEARCH.md
 * [Pacing Problems in Game Design](https://www.gamedeveloper.com/design/pacing-problems-in-game-design)
 * [Juice that matters (readability first)](https://molbv.github.io/blog/2025-06-24-juice-polish.html), [Juice overload](https://www.wayline.io/blog/juice-overload-sensory-feedback-hurts-gameplay), [Camera punch pattern](https://gamejuice.pages.dev/patterns/camera-punch)
 * [Secret coins vs user coins](https://mytour.vn/en/blog/kinh-nghiem-hay/geometry-dash-how-to-collect-secret-coins-from-easiest-to-hardest-mytour.html), [GD achievements list](https://www.exophase.com/game/geometry-dash-steam/achievements/)
+
+## 4. Progression and unlocks (research for phase 2, step 3)
+* **What drives replay in GD.** Stars come from completing levels and secret coins come from hidden routes. Together with a premium currency they unlock icons, vehicle icons, trails and achievements, and coins also gate the hardest main levels. Achievements are milestones (star totals, coin totals, jump counts, completing a level in normal or practice mode), and each one awards a cosmetic.
+* **Applied here (our own system, not GD's list):**
+  * Each level awards ★ stars on its first normal-mode completion and holds 3 coins on riskier routes.
+  * The bot proves every coin can be collected in a winning run.
+  * Coins only count once the run is finished.
+  * Totals of ★ and coins unlock icon shapes, colours, trail styles and death effects.
+  * Achievements cover milestones (attempts, jumps, completions, coins, practice clears, editor use). Each shows a toast and grants a cosmetic.
+  * A stats screen shows the totals.
+
+## 5. Music arrangement (research for phase 2, step 5)
+* **Song form:** intro → build → drop → breakdown → build → drop → outro, in 8/16/32-bar blocks.
+* **Builds** layer three things:
+  * a snare roll that doubles in speed, with hits getting shorter and louder;
+  * a rising noise sweep or riser;
+  * a filter slowly opening over the last 4–8 bars.
+* **The drop:** a short silence just before it makes it hit harder. In the drop, heavy sidechain ducking makes room for kick and snare. Clarity matters more than loudness.
+* **Applied here:**
+  * The synth now arranges every section by role:
+    * intro: pads and an arpeggio filtered low;
+    * groove: drums, bass and a plucked hook;
+    * build: snare roll, white-noise riser, low-pass sweep and a half-beat gap before the drop;
+    * drop: supersaw lead and chord stabs with sidechain pumping, a reese-like bass and full drums with fills;
+    * breakdown: pads, piano-like plucks and reverb;
+    * outro: thins out.
+  * Web Audio has no sidechain input, so pumping is done by automating the music-bus gain on every kick. Reverb is a convolver with a generated impulse response.
+  * BPM and section boundaries are unchanged, so every level stays in sync.
+
+### Sources (sections 4–5)
+* [Geometry Dash wiki – secret coins / creator points](https://geometry-dash.fandom.com/wiki/File:CreatorPoints.png), [Steam achievement list examples](https://steamcommunity.com/id/advis0r/stats/322170/achievements), [Exophase achievement list](https://www.exophase.com/game/geometry-dash-android/achievements/), [BlueStacks: unlocks overview](https://www.bluestacks.com/blog/game-guides/geometry-dash-lite/gd-all-secret-codes-en.html)
+* [EDMProd – The Ultimate Guide to Build-ups](https://www.edmprod.com/ultimate-guide-build-ups/), [Cymatics – EDM song structure](https://cymatics.fm/blogs/production/edm-song-structure), [UJAM – hard-hitting drops](https://www.ujam.com/tutorials/how-to-construct-hard-hitting-edm-drops/), [MusicRadar – build up, break down](https://www.musicradar.com/how-to/build-up-break-down), [Splice – 6 tips for build-ups](https://splice.com/blog/?p=3524)
+* [W3C Web Audio API (convolution reverb, dynamics compression)](https://www.w3.org/TR/webaudio/)

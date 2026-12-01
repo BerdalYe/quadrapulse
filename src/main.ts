@@ -61,6 +61,7 @@ requestAnimationFrame(loop);
 // Test hook (used by the Playwright smoke test and for screenshots): bot-play a level, optionally fast-forwarded.
 (window as any).__qp = {
   app,
+  audio,
   async botPlay(levelIndex: number, seconds = 0) {
     const { LEVELS } = await import('./levels');
     const { Play } = await import('./game/play');
