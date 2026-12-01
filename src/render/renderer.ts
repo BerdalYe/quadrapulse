@@ -13,7 +13,8 @@ export const PORTAL_COL: Record<string, string> = {
   m_cube: '#5dff5d', m_ship: '#ff5ad1', m_ball: '#ff5a3c', m_ufo: '#ffa53c', m_wave: '#3cd8ff', m_robot: '#f2f2f2',
   m_spider: '#a35aff', m_swing: '#ffe03c', g_n: '#3ca0ff', g_f: '#ffd93c', z_mini: '#ff6ad8', z_norm: '#6aff8a',
   mi_on: '#ff9a3c', mi_off: '#3cb4ff', du_on: '#ff8c2a', du_off: '#2ab4ff',
-  spd0: '#ffb43c', spd1: '#3cc8ff', spd2: '#3cff6a', spd3: '#ff5ad1', spd4: '#ff3c3c'
+  spd0: '#ffb43c', spd1: '#3cc8ff', spd2: '#3cff6a', spd3: '#ff5ad1', spd4: '#ff3c3c',
+  g_t: '#5dff9a', tp_in: '#3c8cff', tp_out: '#ff9a3c'
 };
 export const ORB_COL: Record<string, string> = {
   oy: '#ffe23c', op: '#ff6ad8', or: '#ff3c3c', ob: '#3cb4ff', og: '#4dff5d', ok: '#202020', odg: '#4dff9a', odp: '#ff4dd2',
@@ -60,6 +61,20 @@ export function visualState(level: LevelData, C: Compiled, sim: Sim | null): Vis
   }
   for (const p of pulses) (st as any)[p.ch] = lerpC((st as any)[p.ch], p.c, p.f);
   return st;
+}
+
+/** camera effects from shake / zoom triggers (deterministic from sim time) */
+export function cameraFx(C: Compiled, sim: Sim | null): { shake: number; zoom: number } {
+  let shake = 0, zoom = 1;
+  if (!sim) return { shake, zoom };
+  for (const tr of C.trigs) {
+    const act = sim.trigAct[tr.i];
+    if (act === -1) continue;
+    const el = (sim.t - act) / TPS, s = tr.src;
+    if (tr.t === 'tr_shake') { const d = s.dur ?? 0.4; if (el < d) shake = Math.max(shake, (s.str ?? 4) * (1 - el / d)); }
+    else if (tr.t === 'tr_zoom') { const u = ease(s.ease || 'inout', Math.min(1, el / Math.max(0.001, s.dur ?? 0.5))); zoom = zoom + ((s.zoom ?? 1) - zoom) * u; }
+  }
+  return { shake, zoom };
 }
 
 export class World {
@@ -212,7 +227,6 @@ export class World {
     const arr = this.sorted;
     let lo = 0, hi = arr.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].x < xa) lo = m + 1; else hi = m; }
-    const goff = sim ? sim.groupOff : {};
     const line = vs.line, obj = vs.obj;
     const blockFill = new Path2D(), blockEdge = new Path2D(), spikes = new Path2D(), blockDet = new Path2D(), spikeIn = new Path2D();
     const bevelTop = new Path2D(), bevelBot = new Path2D();
@@ -225,7 +239,8 @@ export class World {
       const o = arr[i];
       if (o.x > xb) break;
       let ox = 0, oy = 0, alpha = 1;
-      if (o.g) for (const g of o.g) { const go = goff[g]; if (go) { ox += go.x; oy += go.y; } const a = vs.alpha[g]; if (a != null) alpha = Math.min(alpha, a); }
+      if (o.dyn && sim) { if (o.off && !editor) continue; ox = o.ox; oy = o.oy; }
+      if (o.g) for (const g of o.g) { const a = vs.alpha[g]; if (a != null) alpha = Math.min(alpha, a); }
       if (alpha <= 0.01 && !editor) continue;
       const x = o.x + ox, y = o.y + oy;
       const solo = alpha < 1;
@@ -429,7 +444,7 @@ export class World {
           c.lineWidth = 1.2; c.strokeStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 8, tall - 10, 0, 0, Math.PI * 2); c.stroke();
           // small symbol so portals are distinguishable
           c.scale(1, -1); c.fillStyle = '#fff'; c.font = 'bold 9px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          const lbl: Record<string, string> = { g_n: '▼', g_f: '▲', z_mini: '•', z_norm: '●', mi_on: '⇄', mi_off: '⇆', du_on: '2', du_off: '1' };
+          const lbl: Record<string, string> = { g_n: '▼', g_f: '▲', g_t: '⇅', z_mini: '•', z_norm: '●', mi_on: '⇄', mi_off: '⇆', du_on: '2', du_off: '1', tp_in: '◎' };
           if (lbl[o.t]) c.fillText(lbl[o.t], 0, 0);
           if (o.t.startsWith('m_') && editor) c.fillText(o.t.slice(2, 4).toUpperCase(), 0, 0);
         }
@@ -492,6 +507,14 @@ export class World {
         g.addColorStop(0, css(acc, 0.22 + beat * 0.15)); g.addColorStop(1, css(acc, 0));
         c.fillStyle = g; c.beginPath(); c.moveTo(-6, -15); c.lineTo(6, -15); c.lineTo(26, 160); c.lineTo(-26, 160); c.closePath(); c.fill();
         break;
+      }
+      case 'tp_out': {
+        c.restore();
+        c.save(); c.translate(x, y);
+        c.lineWidth = 6; c.strokeStyle = '#000'; c.beginPath(); c.ellipse(0, 0, 12, 40, 0, 0, Math.PI * 2); c.stroke();
+        c.lineWidth = 3.5; c.strokeStyle = PORTAL_COL.tp_out; c.stroke();
+        c.restore();
+        return;
       }
       case 'd_prop': {
         c.restore();

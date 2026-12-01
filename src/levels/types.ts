@@ -20,6 +20,14 @@ export interface LObj {
   ease?: 'linear' | 'inout' | 'out';
   op?: number;         // alpha target 0..1
   hold?: number;       // pulse hold seconds
+  sp?: boolean;        // spawn-triggered: fires only when a spawn trigger targets one of its groups
+  delay?: number;      // spawn delay (s)
+  deg?: number;        // rotate trigger degrees
+  rx?: number; ry?: number; // rotate pivot (units)
+  on?: boolean;        // toggle trigger: show/enable (true) or hide/disable (false)
+  str?: number;        // shake strength (units)
+  zoom?: number;       // camera zoom factor
+  ty?: number;         // teleport portal: destination y
 }
 
 export interface SongSection { bars: number; e: number } // e: 0 intro, 1 groove, 2 build, 3 drop, 4 break, 5 outro

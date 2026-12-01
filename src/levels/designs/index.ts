@@ -16,7 +16,7 @@ export const C = {
 export function colors(L: Builder, b: number, name: string, pulse = true) {
   const [bg, gr] = C[name];
   L.color(b, 'bg', bg); L.color(b, 'gr', gr);
-  if (pulse) L.pulse(b, 'bg', [255, 255, 255], 0.35);
+  if (pulse) { L.pulse(b, 'bg', [255, 255, 255], 0.35); L.dropFx(b); }
 }
 
 export function gates(L: Builder, b0: number, every: number, los: number[], gap: number) {
@@ -31,7 +31,7 @@ export function easy(): LevelData {
   // intro 0-7 ; cube 8-39
   L.decoIntro(0, 8); L.decoAir(8, 40, ['d_ring', 'd_star', 'd_dia'], 2);
   L.decoCorridor(42, 70); L.decoAir(72, 96, ['d_ring', 'd_star'], 2); L.decoAir(128, 144, ['d_dia', 'deco'], 2);
-  events(L, 8, 2, ['s', '.', 's', '.', 's2', 'co', '.', '.', 'u', '.', 's', '.', 'd', '.', 'slab', '.']);
+  events(L, 8, 2, ['s', '.', 's', '.', 's2', 'co', '.', 'isl:2', '.', '.', 's', 'ov:3', 's', '.', 'slab', '.']);
   // ship 40-71 (drop)
   colors(L, 40, 'violet');
   L.portal(40, 'm_ship', 45);
@@ -68,7 +68,7 @@ export function normal(): LevelData {
   const L = new Builder(140, 1);
   L.decoIntro(0, 8); L.decoAir(8, 32, ['d_ring', 'deco', 'd_star'], 2);
   L.decoCorridor(34, 54); L.decoAir(56, 72, ['d_dia', 'd_star'], 2); L.decoAir(96, 120, ['deco', 'd_ring'], 2); L.decoCorridor(138, 166); L.decoAir(168, 176);
-  events(L, 8, 2, ['s', '.', 's2', '.', 'u', 's', 'd', 'co', 'p', '.', 's2', '.']);
+  events(L, 8, 2, ['s', '.', 's2', '.', 'isl:2', '.', '.', 'co', 'p', '.', 'ov:2+s2', '.']);
   // UFO 32-55
   colors(L, 32, 'teal');
   L.portal(32, 'm_ufo', 45);
@@ -121,7 +121,8 @@ export function hard(): LevelData {
   // fast cube 8-31
   colors(L, 8, 'orange', false);
   L.speed(8, 2, 45);
-  events(L, 10, 2, ['s2', '.', 's3', '.', 'u', 's', 'd', 'o:or', '.', 'co', 'X', '.']);
+  events(L, 10, 2, ['s2', '.', 's3', '.', 'isl:2', '.', '.', 'o:or', '.', 'co', 'X', '.']);
+  L.orbitSaw(10, 16);
   // ship 32-55
   colors(L, 32, 'red');
   L.portal(32, 'm_ship', 45);

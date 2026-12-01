@@ -376,3 +376,47 @@ describe('coins', () => {
     expect(replay(C, sol).coins).toBe(1);
   });
 });
+
+describe('GD-style triggers and portals', () => {
+  const wall = (x: number, g: number): LObj[] => [0, 1, 2, 3].map(r => ({ t: 'b', x, y: 15 + r * 30, g: [g] }));
+  it('toggle trigger hides a group and removes its collision', () => {
+    const s = sim([...wall(300, 3), { t: 'tr_toggle', x: 60, y: 200, tg: 3, on: false }]);
+    run(s, 300); expect(s.dead).toBe(false);
+    const s2 = sim([...wall(300, 3), { t: 'tr_toggle', x: 60, y: 200, tg: 3, on: false }, { t: 'tr_toggle', x: 120, y: 200, tg: 3, on: true }]);
+    run(s2, 300); expect(s2.dead).toBe(true);
+  });
+  it('spawn trigger fires spawn-only triggers after a delay', () => {
+    const objs: LObj[] = [...wall(400, 4),
+      { t: 'tr_toggle', x: 5000, y: 200, tg: 4, on: false, sp: true, g: [9] },
+      { t: 'tr_spawn', x: 60, y: 200, tg: 9, delay: 0.5 }];
+    const s = sim(objs);
+    run(s, 60);
+    expect(s.trigAct[1]).toBe(-1);                 // toggle (x=5000) not fired by x
+    run(s, 300);
+    expect(s.trigAct[1]).toBeGreaterThan(0);
+    expect(s.dead).toBe(false);
+  });
+  it('stop trigger freezes a move', () => {
+    const s = sim([{ t: 'b', x: 900, y: 300, g: [5] }, { t: 'tr_move', x: 30, y: 200, tg: 5, dy: 120, dur: 1 }, { t: 'tr_stop', x: 30 + 311.58 * 0.25, y: 200, tg: 5 }]);
+    run(s, 480);
+    const o = s.C.objs[0];
+    expect(o.oy).toBeGreaterThan(5); expect(o.oy).toBeLessThan(60);
+  });
+  it('rotate trigger orbits a group around its pivot (collision follows)', () => {
+    // a saw at 90 deg from the pivot swings down into the path
+    const s = sim([{ t: 'saw2', x: 400, y: 100, g: [6] }, { t: 'tr_rotate', x: 30, y: 200, tg: 6, deg: 90, dur: 0.2, rx: 400, ry: 15 + 85 - 70 }]);
+    run(s, 400);
+    expect(s.dead).toBe(true);
+  });
+  it('green gravity portal toggles gravity each time', () => {
+    const s = sim([{ t: 'm_ship', x: 30, y: 45 }, { t: 'g_t', x: 150, y: 30 }]);
+    run(s, 160); expect(s.players[0].flip).toBe(-1);
+  });
+  it('teleport portal moves the player to its target height', () => {
+    const s = sim([{ t: 'm_ship', x: 30, y: 45 }, { t: 'tp_in', x: 200, y: 30, ty: 240 }]);
+    s.ev = [];
+    run(s, 150);
+    expect(s.players[0].y).toBeGreaterThan(200);
+    expect(s.ev.some(e => e.type === 'teleport')).toBe(true);
+  });
+});

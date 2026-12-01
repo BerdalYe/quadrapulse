@@ -5,6 +5,7 @@ import type { LevelData, LObj } from '../levels/types';
 
 export interface CObj {
   t: string; x: number; y: number; r: number; a: number; k: Kind; i: number; q: number;
+  ox: number; oy: number; off: boolean;                  // current group translation (incl. rotation) and hidden flag
   l: number; rr: number; b: number; tp: number;          // current hitbox
   bl: number; br: number; bb: number; bt: number;         // base hitbox (before group offset)
   hr: number; R: number; g: number[] | null; dyn: boolean; src: LObj;
@@ -13,7 +14,8 @@ export interface CTrig { i: number; x: number; t: string; src: LObj; durSteps: n
 
 export interface Compiled {
   objs: CObj[]; cols: CObj[][]; dyn: CObj[]; CW: number; ncol: number; endX: number;
-  trigs: CTrig[]; moveTrigs: CTrig[];
+  trigs: CTrig[]; moveTrigs: CTrig[]; groupTrigs: CTrig[];
+  spawnable: Map<number, number[]>;                       // group id -> spawn-only trigger indices
   coinIds: number[];                                     // object index of coin 0,1,2... (ordered by x)
   startMode: Mode; startSpeed: number; qid: number; level: LevelData;
 }
@@ -22,7 +24,7 @@ export function compile(level: LevelData): Compiled {
   const objs: CObj[] = [];
   const trigs: CTrig[] = [];
   const moveTargets = new Set<number>();
-  for (const src of level.objs) if (src.t === 'tr_move' && src.tg != null) moveTargets.add(src.tg);
+  for (const src of level.objs) if ((src.t === 'tr_move' || src.t === 'tr_rotate' || src.t === 'tr_toggle') && src.tg != null) moveTargets.add(src.tg);
   let maxX = 0;
   for (const src of level.objs) {
     const d = DEF[src.t];
@@ -32,7 +34,7 @@ export function compile(level: LevelData): Compiled {
       continue;
     }
     const o: CObj = {
-      t: src.t, x: src.x, y: src.y, r: (src.r ?? 0) | 0, a: src.a ?? 0, k: d.k, i: objs.length, q: 0,
+      t: src.t, x: src.x, y: src.y, r: (src.r ?? 0) | 0, a: src.a ?? 0, k: d.k, i: objs.length, q: 0, ox: 0, oy: 0, off: false,
       l: 0, rr: 0, b: 0, tp: 0, bl: 0, br: 0, bb: 0, bt: 0, hr: d.hr ?? 0, R: d.R ?? 0,
       g: src.g && src.g.length ? src.g : null, dyn: false, src
     };
@@ -52,6 +54,8 @@ export function compile(level: LevelData): Compiled {
   trigs.sort((a, b) => a.x - b.x);
   const coinIds = objs.filter(o => o.k === 'coin').sort((a, b) => a.x - b.x).map(o => o.i);
   trigs.forEach((t, i) => (t.i = i));
+  const spawnable = new Map<number, number[]>();
+  for (const t of trigs) if (t.src.sp && t.src.g) for (const g of t.src.g) { if (!spawnable.has(g)) spawnable.set(g, []); spawnable.get(g)!.push(t.i); }
   const endX = level.endX || maxX + 300;
   const CW = 60, ncol = Math.ceil((endX + 900) / CW) + 2;
   const cols: CObj[][] = [];
@@ -64,7 +68,8 @@ export function compile(level: LevelData): Compiled {
     for (let c = a; c <= b; c++) cols[c].push(o);
   }
   return {
-    objs, cols, dyn, CW, ncol, endX, trigs, moveTrigs: trigs.filter(t => t.t === 'tr_move'), coinIds,
+    objs, cols, dyn, CW, ncol, endX, trigs, moveTrigs: trigs.filter(t => t.t === 'tr_move'),
+    groupTrigs: trigs.filter(t => t.t === 'tr_move' || t.t === 'tr_rotate' || t.t === 'tr_toggle'), spawnable, coinIds,
     startMode: level.startMode ?? 'cube', startSpeed: level.startSpeed ?? 1, qid: 1, level
   };
 }
@@ -103,6 +108,8 @@ export class Sim {
   dead = false; done = false; jumps = 0; dual = false; dualCy = 135; players: Player[];
   coins = 0;                                              // bitmask of coins picked up this run
   trigAct: Int32Array; nextTrig = 0; ev: SimEvent[] | null = null;
+  stopT: Int32Array;                                      // step at which a move/rotate trigger was stopped (-1 = running)
+  pending: { i: number; at: number }[] = [];             // spawned triggers waiting for their delay
   groupOff: Record<number, { x: number; y: number }> = {};
 
   constructor(C: Compiled, start?: StartOpts) {
@@ -110,6 +117,7 @@ export class Sim {
     this.speed = start?.speed ?? C.startSpeed;
     this.used = new Uint8Array(C.objs.length);
     this.trigAct = new Int32Array(C.trigs.length).fill(-1);
+    this.stopT = new Int32Array(C.trigs.length).fill(-1);
     const p = newPlayer(start?.mode ?? C.startMode);
     this.players = [p];
     if (start) {
@@ -122,7 +130,7 @@ export class Sim {
     else { p.y = p.py = p.floor + half(p); }
     // triggers behind a start position are treated as already finished
     if (start?.x) {
-      while (this.nextTrig < C.trigs.length && C.trigs[this.nextTrig].x <= p.x) { this.trigAct[this.nextTrig] = -1e8; this.nextTrig++; }
+      while (this.nextTrig < C.trigs.length && C.trigs[this.nextTrig].x <= p.x) { const tr = C.trigs[this.nextTrig]; if (!tr.src.sp) this.activate(tr.i, -1e8); this.nextTrig++; }
       this.updateGroups();
     }
   }
@@ -133,6 +141,7 @@ export class Sim {
     s.used = this.used.slice(); s.dead = this.dead; s.done = this.done; s.jumps = this.jumps; s.dual = this.dual; s.dualCy = this.dualCy; s.coins = this.coins;
     s.players = this.players.map(copyPlayer); s.ev = null;
     s.trigAct = this.trigAct.slice(); s.nextTrig = this.nextTrig; s.groupOff = {};
+    s.stopT = this.stopT.slice(); s.pending = this.pending.map(p => ({ ...p }));
     for (const k in this.groupOff) s.groupOff[k] = { ...this.groupOff[k] };
     return s;
   }
@@ -150,23 +159,59 @@ export class Sim {
     p.ceil = p.floor + B;
   }
 
-  /** current offset of every moved group (deterministic function of t + activation steps) */
+  /** fire trigger i at step `at` (handles spawn / stop side effects) */
+  activate(i: number, at: number) {
+    const C = this.C, tr = C.trigs[i];
+    this.trigAct[i] = at;
+    const s = tr.src;
+    if (tr.t === 'tr_spawn' && s.tg != null) {
+      const list = C.spawnable.get(s.tg) || [];
+      const d = Math.max(0, Math.round((s.delay ?? 0) * TPS));
+      for (const j of list) { if (d === 0) this.activate(j, at); else this.pending.push({ i: j, at: at + d }); }
+    } else if (tr.t === 'tr_stop' && s.tg != null) {
+      for (const g of C.groupTrigs) if ((g.t === 'tr_move' || g.t === 'tr_rotate') && g.src.tg === s.tg && this.trigAct[g.i] !== -1 && this.stopT[g.i] === -1) this.stopT[g.i] = at;
+    }
+  }
+
+  /** current offset / rotation / visibility of every triggered group (deterministic function of t + activation steps) */
   updateGroups() {
     const C = this.C;
-    if (!C.moveTrigs.length) return;
     const off: Record<number, { x: number; y: number }> = {};
-    for (const tr of C.moveTrigs) {
+    const rot: Record<number, { a: number; rx: number; ry: number }[]> = {};
+    const hidden: Record<number, { at: number; on: boolean }> = {};
+    for (const tr of C.groupTrigs) {
       const act = this.trigAct[tr.i];
       if (act === -1) continue;
-      const u = ease(tr.src.ease, (this.t - act) / tr.durSteps);
       const g = tr.src.tg!;
-      const o = off[g] || (off[g] = { x: 0, y: 0 });
-      o.x += (tr.src.dx ?? 0) * u; o.y += (tr.src.dy ?? 0) * u;
+      if (g == null) continue;
+      if (tr.t === 'tr_toggle') {
+        const h = hidden[g];
+        if (!h || act >= h.at) hidden[g] = { at: act, on: tr.src.on !== false };
+        continue;
+      }
+      const tEnd = this.stopT[tr.i] !== -1 ? this.stopT[tr.i] : this.t;
+      const u = ease(tr.src.ease, (tEnd - act) / tr.durSteps);
+      if (tr.t === 'tr_move') {
+        const o = off[g] || (off[g] = { x: 0, y: 0 });
+        o.x += (tr.src.dx ?? 0) * u; o.y += (tr.src.dy ?? 0) * u;
+      } else {
+        (rot[g] || (rot[g] = [])).push({ a: (tr.src.deg ?? 0) * u * Math.PI / 180, rx: tr.src.rx ?? 0, ry: tr.src.ry ?? 0 });
+      }
     }
     this.groupOff = off;
     for (const o of C.dyn) {
-      let ox = 0, oy = 0;
-      for (const g of o.g!) { const v = off[g]; if (v) { ox += v.x; oy += v.y; } }
+      let ox = 0, oy = 0, hideIt = false;
+      for (const g of o.g!) {
+        const v = off[g]; if (v) { ox += v.x; oy += v.y; }
+        const rs = rot[g];
+        if (rs) for (const r of rs) {
+          const px = o.x + ox - r.rx, py = o.y + oy - r.ry, c = Math.cos(r.a), sn = Math.sin(r.a);
+          const nx = r.rx + px * c + py * sn, ny = r.ry - px * sn + py * c;  // clockwise
+          ox = nx - o.x; oy = ny - o.y;
+        }
+        const h = hidden[g]; if (h && !h.on) hideIt = true;
+      }
+      o.ox = ox; o.oy = oy; o.off = hideIt;
       o.l = o.bl + ox; o.rr = o.br + ox; o.b = o.bb + oy; o.tp = o.bt + oy;
     }
   }
@@ -187,6 +232,7 @@ export class Sim {
     const dyn = C.dyn;
     for (let i = 0; i < dyn.length; i++) {
       const o = dyn[i];
+      if (o.off) continue;
       if (o.rr <= l || o.l >= r || o.tp <= b || o.b >= t) continue;
       if (fn(o) === false) return;
     }
@@ -200,8 +246,12 @@ export class Sim {
     if (press) this.token = true;
     // triggers fire when the (first) player passes their x
     const C = this.C, px0 = this.players[0].x;
-    while (this.nextTrig < C.trigs.length && C.trigs[this.nextTrig].x <= px0) { this.trigAct[this.nextTrig] = this.t; this.nextTrig++; }
-    if (C.moveTrigs.length) this.updateGroups();
+    while (this.nextTrig < C.trigs.length && C.trigs[this.nextTrig].x <= px0) { const tr = C.trigs[this.nextTrig]; if (!tr.src.sp) this.activate(tr.i, this.t); this.nextTrig++; }
+    if (this.pending.length) {
+      const due = this.pending.filter(q => q.at <= this.t);
+      if (due.length) { this.pending = this.pending.filter(q => q.at > this.t); for (const q of due) this.activate(q.i, this.t); }
+    }
+    if (C.groupTrigs.length) this.updateGroups();
     const dx = SPEEDS[this.speed] / TPS;
     const tok = this.token;
     let consumed = false;
@@ -439,6 +489,14 @@ export class Sim {
     }
     switch (t) {
       case 'g_n': if (p.flip !== 1) { p.flip = 1; p.vy *= 0.5; } break;
+      case 'g_t': p.flip = -p.flip; p.vy *= 0.5; break;
+      case 'tp_in': {
+        const dy = (o.src.ty ?? p.y) - p.y;
+        for (const q of this.players) { q.y += dy; q.py += dy; }
+        const ty = p.y;
+        this.emit('teleport', p, ty);
+        break;
+      }
       case 'g_f': if (p.flip !== -1) { p.flip = -1; p.vy *= 0.5; } break;
       case 'z_mini': for (const q of this.players) q.mini = true; break;
       case 'z_norm': for (const q of this.players) q.mini = false; break;

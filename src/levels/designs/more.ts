@@ -19,19 +19,20 @@ const range = (a: number, b: number, step = 1) => { const r: number[] = []; for 
 export function skyLanterns(): LevelData {
   const L = new Builder(128, 1);
   L.decoIntro(0, 8); L.decoAir(8, 48, ['d_star', 'd_ring', 'd_dia'], 2); L.decoCorridor(50, 78); L.dropIn(80, 14); L.decoCorridor(98, 126); L.fadeIn(130, 10);
-  events(L, 8, 2, ['s', '.', 'k2', '.', 's', 'co', '.', 'u', 's', 'd', '.', 's2', '.', 'o', '.', 'p']);
+  events(L, 8, 2, ['s', '.', 'k2', '.', 's', 'co', '.', 'isl:3', '.', '.', '.', 'ov:2+s2', '.', 'o', '.', 'p']);
   colors(L, 40, 'dusk', false);
   events(L, 40, 2, ['s', '.', 's', '.']);
   // ship drop: winding tunnel then gates
   colors(L, 48, 'pink');
   L.portal(48, 'm_ship', 45);
   L.tunnel(50, 1, [3, 3, 4, 4, 5, 5, 5, 4, 4, 3, 3, 3], 5);
-  let cy = gates(L, 64, 2, [2, 3, 3, 2, 2, 3, 4, 3], 5);
-  L.coinGate(70, 2);
+  let cy = gates(L, 64, 2, [2, 2, 6, 6, 2, 2, 3, 3], 5);
+  L.teleport(67, 150, 255); L.teleport(71, 255, 165);
+  L.coinGate(74, 2);
   // breakdown cube
   colors(L, 80, 'sunset', false);
   L.portal(80, 'm_cube', cy);
-  events(L, 82, 2, ['.', 's', '.', 'slab', '.', 's', '.']);
+  events(L, 82, 2, ['.', 's', '.', 'isl:2', '.', '.', 's']);
   // UFO drop
   colors(L, 96, 'violet');
   L.portal(96, 'm_ufo', 45);
@@ -52,9 +53,9 @@ export function skyLanterns(): LevelData {
 export function tidalDrift(): LevelData {
   const L = new Builder(132, 1);
   L.decoIntro(0, 8); L.decoAir(8, 40, ['d_ring', 'd_dia', 'deco'], 2); L.dropIn(88, 14); L.decoCorridor(106, 126); L.fadeIn(130, 10);
-  events(L, 8, 2, ['s', '.', 's2', '.', 'o', '.', 's', 'co', 'u', 's', 'D0', '.']);
+  events(L, 8, 2, ['s', '.', 's2', '.', 'o', '.', 's', 'co', 'isl:2', '.', '.', '.']);
   colors(L, 32, 'ice', false);
-  events(L, 32, 2, ['k', '.', 's', '.']);
+  events(L, 32, 2, ['ov:2+k', '.', 's', '.']);
   // ball drop
   colors(L, 40, 'ocean');
   L.portal(40, 'm_ball', 45);
@@ -94,7 +95,7 @@ export function afterglowRun(): LevelData {
   events(L, 10, 2, ['rs', '.', 'rl:3', '.', 'ru:2', '.', 'rs', 'D0', '.', 'rl:4', '.', 'rs2', '.', 'rl:3', '.']);
   colors(L, 40, 'amber', false);
   L.portal(40, 'm_cube', 45);
-  events(L, 40, 2, ['.', 's', '.', 's2']);
+  events(L, 40, 2, ['.', 'isl:2', '.', '.']);
   // swing drop
   colors(L, 48, 'crimson');
   L.portal(48, 'm_swing', 45);
@@ -127,10 +128,10 @@ export function afterglowRun(): LevelData {
 export function gridlock(): LevelData {
   const L = new Builder(150, 1);
   L.decoIntro(0, 8); L.decoAir(8, 40, ['deco', 'd_ring'], 2); L.dropIn(104, 14); L.decoCorridor(122, 142); L.fadeIn(146, 12);
-  events(L, 8, 2, ['s', '.', 's', '.']);
+  events(L, 8, 2, ['s', '.', 'ov:2+s', '.']);
   colors(L, 16, 'pink', false);
   L.speed(16, 2, 45);
-  events(L, 18, 2, ['s2', '.', 's3', 'co', '.', 'o:or', '.', '.', 'X', '.', 's2']);
+  events(L, 18, 2, ['s2', '.', 's3', 'co', '.', 'o:or', '.', '.', 'X', '.', 'ov:1+s2']);
   // dual cube drop
   colors(L, 40, 'crimson');
   L.portal(40, 'm_cube', 45); L.portal(40, 'du_on', 45);
@@ -173,7 +174,8 @@ export function prismEngine(): LevelData {
   L.decoIntro(0, 8); L.decoAir(8, 48, ['d_ring', 'd_star', 'deco'], 2); L.decoCorridor(50, 78, 1); L.dropIn(96, 14); L.decoCorridor(130, 150); L.fadeIn(154, 12);
   colors(L, 8, 'amber', false);
   L.speed(8, 2, 45);
-  events(L, 10, 2, ['s2', '.', 's3', '.', 'u', 's', 'D0', 'co', '.', 'p:pr', '.', '.', 's3', '.', 'o', '.']);
+  events(L, 10, 2, ['s2', '.', 's3', '.', 'isl:2', '.', '.', 'co', '.', 'p:pr', '.', '.', 's3', '.', 'o', '.']);
+  L.orbitSaw(40, 8);
   events(L, 40, 2, ['.', 's', '.', 's']);
   // ship drop (2x)
   colors(L, 48, 'magenta');
@@ -217,8 +219,8 @@ export function midnightOverdrive(): LevelData {
   L.decoIntro(0, 8); L.decoAir(8, 40, ['d_dia', 'd_star'], 2); L.dropIn(88, 14); L.decoCorridor(106, 126, 1); L.fadeIn(162, 12);
   colors(L, 8, 'abyss', false);
   L.speed(8, 3, 45);
-  events(L, 10, 2, ['s2', '.', 's3', 'co', '.', 'w', '.', 's3', '.', 'o:or', '.']);
-  events(L, 32, 2, ['s', '.', 's2', '.']);
+  events(L, 10, 2, ['s2', '.', 's3', 'co', '.', 'w', '.', 'ov:1+s3', '.', 'o:or', '.']);
+  events(L, 32, 2, ['isl:2', '.', '.', '.']);
   // wave 2x
   colors(L, 40, 'ice');
   L.portal(40, 'm_wave', 45); L.speed(40, 2, 45);
@@ -266,7 +268,7 @@ export function finalFrequency(): LevelData {
   colors(L, 8, 'pink', false);
   L.speed(8, 2, 45);
   events(L, 10, 2, ['s2', '.', 's3', 'co', '.', 'X', '.']);
-  events(L, 24, 2, ['s', '.', 's', '.']);
+  events(L, 24, 2, ['isl:3', '.', '.', '.']);
   // ship 3x
   colors(L, 32, 'crimson');
   L.portal(32, 'm_ship', 45); L.speed(32, 3, 45);

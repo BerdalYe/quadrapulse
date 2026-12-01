@@ -62,7 +62,12 @@ Each level is a JSON file in `src/levels/data/`, generated from `src/levels/desi
 * There is also a **Stats** screen. Dying past your best shows a **NEW BEST** popup, and the results screen counts up your attempts, jumps and time, and shows any new coins and stars.
 
 ### Editor
-Main menu → **🛠 Editor**. Pick a category (Blocks, Hazards, Orbs, Pads, Portals, Triggers), click or drag to place on the 30-unit grid, and use **✎ Edit** to change an object's properties: groups, trigger colour, duration, target group, move offset, easing, opacity, and dash angle.
+Main menu → **Editor**. Pick a category (Blocks, Hazards, Orbs, Pads, Portals, Triggers, Deco), then click or drag to place on the 30-unit grid. Use **✎ Edit** to change an object's properties:
+* groups and dash angle
+* trigger settings: colour, duration, target group, move offset, rotation and pivot, easing, opacity, shake strength, zoom, spawn delay, toggle on/off, and "spawn-triggered"
+* teleport destination
+
+The triggers are Color, Move, Pulse, Alpha, Toggle, Spawn, Stop, Rotate, Shake and Zoom.
 * **▶ Test** plays from the start. **▶ Test here** starts from the left edge of the view, with the mode and speed you set in **⚙ Level**.
 * **💾 Save** stores the level in your browser (it appears in level select). **⬇ JSON / ⬆ JSON** export and import level files.
 * Yellow lines mark beats, and speed portals are taken into account. Shortcuts: **R** rotate, **1–4** tools, **Ctrl+Z** undo, arrows/WASD scroll, mouse wheel scroll, Ctrl+wheel or pinch to zoom, right-drag to pan.

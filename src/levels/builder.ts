@@ -203,6 +203,69 @@ export class Builder {
   /** floating saw at beat b, height y (units) */
   sawAt(b: number, y: number, t = 'saw2') { this.add(t, this.X(b), y); }
 
+  // ---------------- structures: platform hops, overhangs, orbiting saws ----------------
+  /**
+   * n block platforms (one cell high) separated by spike pits. Jump on beat b onto the first, then on every
+   * `step` beats to the next; after the last one you drop back to the floor.
+   */
+  islands(b: number, n: number, step: number) {
+    if (this.H !== 0) throw new Error('islands need flat ground');
+    const J = this.jumpDist(b);
+    const starts: number[] = [], ends: number[] = [];
+    for (let i = 0; i < n; i++) {
+      starts.push(snap30(this.X(b + i * step) + J * 0.5));
+      ends.push(snap30(this.X(b + (i + 1) * step)) + (i === n - 1 ? 30 : 0));
+    }
+    for (let i = 0; i < n; i++) {
+      for (let x = starts[i]; x < ends[i]; x += 30) this.add('b', x + 15, 15);
+      // pit between this platform's take-off and the next platform
+      const pitA = i === 0 ? snap30(this.X(b) + 45) : ends[i - 1] + 15;
+      const pitB = starts[i];
+      for (let x = pitA; x < pitB - 10; x += 30) this.add('k', x + 15, 15);
+    }
+  }
+  /** ceiling of blocks (rows 4-5) above the floor with small hanging spikes - looks dangerous, leaves a full jump of room */
+  overhang(b0: number, b1: number) {
+    const x0 = snap30(this.X(b0)), x1 = snap30(this.X(b1));
+    for (let x = x0; x < x1; x += 30) {
+      this.add('b', x + 15, 4 * 30 + 15); this.add('b', x + 15, 5 * 30 + 15);
+      if (((x / 30) | 0) % 2 === 0) this.add('ks', x + 15, 3 * 30 + 15, { r: 2 });
+    }
+    this.add('d_chain', x0 + 15, 6 * 30 + 25); this.add('d_chain', x1 - 15, 6 * 30 + 25);
+  }
+  /** a saw orbiting a pivot high above the floor (rotate trigger; purely a visual threat, out of jump reach) */
+  orbitSaw(b: number, beats = 16) {
+    const g = this.grp++;
+    const px = this.X(b + beats / 2), py = 210;
+    this.add('saw3', px + 48, py, { g: [g] });
+    this.add('d_ring', px, py);
+    this.add('tr_rotate', this.X(b) - 300, 420, { tg: g, deg: 360 * Math.max(1, Math.round(beats / 4)), dur: beats * 60 / this.bpm + 2, rx: px, ry: py });
+  }
+  /** camera shake + a short zoom pulse on a drop */
+  dropFx(b: number, zoom = 1.07) {
+    this.add('tr_shake', this.X(b), 440, { str: 3.5, dur: 0.35 });
+    if (zoom !== 1) {
+      this.add('tr_zoom', this.X(b), 460, { zoom, dur: 0.15, ease: 'out' });
+      this.add('tr_zoom', this.X(b + 1), 460, { zoom: 1, dur: 0.6, ease: 'inout' });
+    }
+  }
+  /** blocks of a platform that appear on the beat (toggle trigger fired by a delayed spawn) */
+  reveal(b: number, x0: number, cells: number, row: number) {
+    const g = this.grp++, gs = this.grp++;
+    for (let i = 0; i < cells; i++) this.add('bgb', x0 + i * 30 + 15, row * 30 + 15, { g: [g] });
+    this.add('tr_toggle', x0 - 1200, 480, { tg: g, on: false });
+    this.add('tr_toggle', x0 + 99999, 480, { tg: g, on: true, sp: true, g: [gs] });
+    this.add('tr_spawn', this.X(b), 480, { tg: gs, delay: 0 });
+  }
+  /** teleport portal at beat b (inside a corridor) sending the player to height ty */
+  teleport(b: number, y: number, ty: number) {
+    y = Builder.py(y); ty = Builder.py(ty);
+    const x = this.X(b) + 32;
+    this.wall(x - 60, y);                      // funnel two columns early so the exit column stays clear
+    this.add('tp_in', x, y, { ty });
+    this.add('tp_out', x + 40, ty);
+  }
+
   // ---------------- coins (3 per level, each proven collectible by the bot) ----------------
   /** forced jump over a spike; an optional yellow orb at the apex leads up to a coin, landing zone kept clear */
   coinOrb(b: number) {
@@ -398,6 +461,7 @@ export class Builder {
 
 /** run an event list: one event every `step` beats starting at b0 */
 export function events(L: Builder, b0: number, step: number, list: string[]) {
+  void step;
   list.forEach((e, i) => {
     const b = b0 + i * step;
     if (!e || e === '.') return;
@@ -423,6 +487,8 @@ export function events(L: Builder, b0: number, step: number, list: string[]) {
         case 'rl': L.robotSpikes(b, +(arg || 4), 67); break;
         case 'ru': L.robotUp(b, +(arg || 2)); break;
         case 'co': L.coinOrb(b); break;
+        case 'isl': L.islands(b, +(arg || 3), step); break;
+        case 'ov': L.overhang(b, b + +(arg || 2) * step); break;
         default: throw new Error('unknown event ' + op);
       }
     }

@@ -14,6 +14,7 @@ import { checkAchievements } from '../game/progress';
 import { showMenu, startLevel } from './screens';
 import { audio } from '../audio/audio';
 
+const TRIG_LBL: Record<string, string> = { tr_color: 'COL', tr_move: 'MOV', tr_pulse: 'PUL', tr_alpha: 'ALP', tr_toggle: 'TOG', tr_spawn: 'SPN', tr_stop: 'STP', tr_rotate: 'ROT', tr_shake: 'SHK', tr_zoom: 'ZOM' };
 const CATS = ['Blocks', 'Hazards', 'Orbs', 'Pads', 'Portals', 'Triggers', 'Deco'];
 const hex = (c: RGB) => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 const rgb = (s: string): RGB => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
@@ -177,6 +178,13 @@ export class Editor {
       if (this.sel === 'tr_pulse') Object.assign(o, { ch: 'bg', c: [255, 255, 255], dur: 0.3, hold: 0.05 });
       if (this.sel === 'tr_move') Object.assign(o, { tg: 1, dx: 0, dy: 60, dur: 0.5, ease: 'inout' });
       if (this.sel === 'tr_alpha') Object.assign(o, { tg: 1, op: 0, dur: 0.5 });
+      if (this.sel === 'tr_toggle') Object.assign(o, { tg: 1, on: false });
+      if (this.sel === 'tr_spawn') Object.assign(o, { tg: 2, delay: 0.5 });
+      if (this.sel === 'tr_stop') Object.assign(o, { tg: 1 });
+      if (this.sel === 'tr_rotate') Object.assign(o, { tg: 1, deg: 90, dur: 0.5, ease: 'inout', rx: cx, ry: cy });
+      if (this.sel === 'tr_shake') Object.assign(o, { str: 4, dur: 0.4 });
+      if (this.sel === 'tr_zoom') Object.assign(o, { zoom: 1.2, dur: 0.5, ease: 'inout' });
+      if (this.sel === 'tp_in') Object.assign(o, { ty: cy + 120 });
       if (this.sel === 'odg' || this.sel === 'odp') o.a = 0;
       void k;
       this.level.objs.push(o);
@@ -253,6 +261,7 @@ export class Editor {
     el.append(num('x', 'x', 30), num('y', 'y', 30), num('rotation (¼ turns)', 'r'));
     el.append(h('label', {}, 'groups', h('input', { type: 'text', value: (o.g || []).join(','), placeholder: 'e.g. 1,2', onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.split(',').map(s => parseInt(s)).filter(n => !isNaN(n)); set('g', v.length ? v : undefined); } })));
     if (o.t === 'odg' || o.t === 'odp') el.append(num('dash angle °', 'a', 15));
+    if (o.t === 'tp_in') el.append(num('destination y', 'ty', 30));
     if (o.t.startsWith('tr_')) {
       if (o.t === 'tr_color' || o.t === 'tr_pulse') {
         el.append(h('label', {}, 'channel', h('select', { onchange: (e: Event) => set('ch', (e.target as HTMLSelectElement).value) },
@@ -260,14 +269,22 @@ export class Editor {
         el.append(h('label', {}, 'colour', h('input', { type: 'color', value: hex(o.c || [255, 255, 255]), onchange: (e: Event) => set('c', rgb((e.target as HTMLInputElement).value)) })));
       }
       if (o.t === 'tr_pulse') el.append(num('hold (s)', 'hold', 0.05));
-      if (o.t === 'tr_move' || o.t === 'tr_alpha') el.append(num('target group', 'tg'));
+      if (['tr_move', 'tr_alpha', 'tr_toggle', 'tr_spawn', 'tr_stop', 'tr_rotate'].includes(o.t)) el.append(num('target group', 'tg'));
+      if (o.t === 'tr_toggle') el.append(h('label', {}, 'turn group on', h('input', { type: 'checkbox', checked: o.on !== false, onchange: (e: Event) => set('on', (e.target as HTMLInputElement).checked) })));
+      if (o.t === 'tr_spawn') el.append(num('delay (s)', 'delay', 0.1), h('div', { class: 'ed-info' }, 'Fires every spawn-triggered trigger in the target group.'));
+      if (o.t === 'tr_stop') el.append(h('div', { class: 'ed-info' }, 'Freezes running move / rotate triggers of the target group.'));
+      if (o.t === 'tr_rotate') el.append(num('degrees (clockwise)', 'deg', 15), num('pivot x', 'rx', 30), num('pivot y', 'ry', 30));
+      if (o.t === 'tr_shake') el.append(num('strength (units)', 'str', 1));
+      if (o.t === 'tr_zoom') el.append(num('zoom factor', 'zoom', 0.05));
+      if (o.t === 'tr_rotate' || o.t === 'tr_zoom') el.append(h('label', {}, 'easing', h('select', { onchange: (e: Event) => set('ease', (e.target as HTMLSelectElement).value) }, ...['linear', 'inout', 'out'].map(c => h('option', { value: c, selected: o.ease === c }, c)))));
       if (o.t === 'tr_move') {
         el.append(num('move x (units)', 'dx', 30), num('move y (units)', 'dy', 30));
         el.append(h('label', {}, 'easing', h('select', { onchange: (e: Event) => set('ease', (e.target as HTMLSelectElement).value) }, ...['linear', 'inout', 'out'].map(c => h('option', { value: c, selected: o.ease === c }, c)))));
       }
       if (o.t === 'tr_alpha') el.append(num('opacity 0-1', 'op', 0.1));
-      el.append(num('duration (s)', 'dur', 0.1));
-      el.append(h('div', { class: 'ed-info' }, 'Triggers fire when the player passes their x position.'));
+      if (!['tr_toggle', 'tr_spawn', 'tr_stop'].includes(o.t)) el.append(num('duration (s)', 'dur', 0.1));
+      el.append(h('label', {}, 'spawn-triggered', h('input', { type: 'checkbox', checked: !!o.sp, onchange: (e: Event) => set('sp', (e.target as HTMLInputElement).checked || undefined) })));
+      el.append(h('div', { class: 'ed-info' }, o.sp ? 'Fires only when a spawn trigger targets one of its groups.' : 'Fires when the player passes its x position.'));
     }
     el.append(h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn small red', onclick: () => { this.snapshot(); this.removeObj(o); } }, 'Delete'), h('button', { class: 'btn small gray', onclick: () => { this.selected = null; this.showProps(); } }, 'Close')));
   }
@@ -360,7 +377,7 @@ export class Editor {
       c.strokeStyle = '#fff'; c.lineWidth = 2;
       c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fill(); c.stroke();
       c.scale(1, -1); c.fillStyle = '#000'; c.font = 'bold 10px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(({ tr_color: 'COL', tr_move: 'MOV', tr_pulse: 'PUL', tr_alpha: 'ALP' } as any)[o.t], 0, 0);
+      c.fillText((TRIG_LBL as any)[o.t], 0, 0);
       c.restore();
       c.strokeStyle = 'rgba(255,255,255,0.2)'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(o.x, v.camY); c.lineTo(o.x, v.camY + v.viewH); c.stroke(); c.setLineDash([]);
     }
@@ -391,7 +408,7 @@ export function drawThumb(cv: HTMLCanvasElement, t: string, rot: number) {
     c.fillStyle = t === 'tr_color' ? '#c82878' : t === 'tr_move' ? '#ff9a3c' : t === 'tr_pulse' ? '#ffffff' : '#a35aff';
     c.beginPath(); c.arc(0, 0, 34, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#000'; c.lineWidth = 4; c.stroke();
     c.fillStyle = '#000'; c.font = 'bold 22px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(({ tr_color: 'COL', tr_move: 'MOV', tr_pulse: 'PUL', tr_alpha: 'ALP' } as any)[t], 0, 0);
+    c.fillText((TRIG_LBL as any)[t], 0, 0);
     return;
   }
   const vs = visualState(lv, C, null);

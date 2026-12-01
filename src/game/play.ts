@@ -2,7 +2,7 @@
 import { compile, Sim, type Compiled, type StartOpts } from '../engine/sim';
 import { TPS, DT, SPEEDS } from '../engine/constants';
 import type { LevelData } from '../levels/types';
-import { World, visualState, type View, ORB_COL, PORTAL_COL } from '../render/renderer';
+import { World, visualState, cameraFx, type View, ORB_COL, PORTAL_COL } from '../render/renderer';
 import { hex6 } from '../render/fx';
 import { input } from '../input/input';
 import { advance } from '../engine/loop';
@@ -24,6 +24,8 @@ export interface RunStats {
 }
 
 const VIEW_H = 320;
+/** original calm loop for practice mode (pads, keys, soft arpeggio) */
+const PRACTICE_SONG = { bpm: 104, root: 57, seed: 404, prog: [0, 5, 3, 4], lead: 'triangle' as const, sections: [{ bars: 8, e: 0 }, { bars: 8, e: 4 }] };
 
 export function makeView(W: number, H: number, dpr: number, camX = 0, camY = 0, mirror = false): View {
   let scale = H / VIEW_H;
@@ -88,7 +90,18 @@ export class Play {
     this.attemptX = p.x + (this.attempt === 1 && !this.opts.start?.x ? 900 : 170); this.attemptY = Math.max(140, p.y + 110);
     if (first || !this.camInit) { this.snapCamera(); }
     input.clearQueue();
-    if (!this.opts.demo) audio.play(this.level.song, this.songOffset(this.sim) + (save.settings.musicOffsetMs || 0) / 1000, this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
+    if (!this.opts.demo) this.startMusic();
+  }
+
+  private practiceSongOn = false;
+  /** Level song from the current position, or (practice mode, built-in song) a calm practice loop that keeps playing across deaths. */
+  private startMusic() {
+    if (this.practice && !this.opts.custom && !this.opts.testMode) {
+      if (!this.practiceSongOn) { audio.play(PRACTICE_SONG, 0); this.practiceSongOn = true; }
+      return;
+    }
+    this.practiceSongOn = false;
+    audio.play(this.level.song, this.songOffset(this.sim) + (save.settings.musicOffsetMs || 0) / 1000, this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
   }
 
   private demoInput(): boolean {
@@ -125,12 +138,13 @@ export class Play {
 
   pause() {
     if (this.state !== 'play') return;
-    this.state = 'paused'; audio.stop();
+    this.state = 'paused'; audio.stop(); this.practiceSongOn = false;
   }
   resume() {
     if (this.state !== 'paused') return;
     this.state = 'play'; this.acc = 0; input.clearQueue();
-    audio.play(this.level.song, this.songOffset(this.sim) + (save.settings.musicOffsetMs || 0) / 1000, this.opts.custom ? { buffer: this.opts.custom.buffer, offset: this.opts.custom.offset } : null);
+    this.practiceSongOn = false;
+    this.startMusic();
   }
 
   private recordProgress(pct: number) {
@@ -147,7 +161,8 @@ export class Play {
     if (!save.settings.noShake) this.shake = 1;
     this.flash = 0.18;
     if (this.opts.demo) return;
-    audio.stop(); audio.death();
+    if (!this.practiceSongOn) audio.stop();
+    audio.death();
     const pct = Math.floor(this.sim.progress() * 100);
     this.bestThisSession = Math.max(this.bestThisSession, pct);
     if (!this.opts.testMode) {
@@ -164,7 +179,7 @@ export class Play {
   private complete() {
     this.state = 'done'; this.doneT = 0;
     if (this.opts.demo) { this.respawn(); return; }
-    audio.stop(); audio.complete();
+    audio.stop(); this.practiceSongOn = false; audio.complete();
     const p = this.sim.players[0];
     this.world.fx.flash(this.C.endX, p.y, '#ffffff', 260, 0.6, 30);
     for (let k = 0; k < 3; k++) this.world.fx.ring(this.C.endX, p.y, k ? '#ffe23c' : '#ffffff', 160 + k * 90, 0.6 + k * 0.2, 7 - k * 2);
@@ -269,6 +284,7 @@ export class Play {
           }
           break;
         case 'flip': this.world.streakUntil[e.pi] = this.world.clock + 0.3; break;
+        case 'teleport': fx.flash(e.x, e.y, '#ff9a3c', 60, 0.3, 15); fx.ring(e.x, e.y, '#ff9a3c', 45, 0.35, 4); this.world.streakUntil[e.pi] = this.world.clock + 0.3; break;
         case 'coin':
           fx.flash(e.x, e.y, '#ffd23c', 80, 0.35, 20);
           fx.ring(e.x, e.y, '#fff3b0', 60, 0.45, 5);
@@ -320,6 +336,14 @@ export class Play {
       v.scale *= z; v.viewW /= z; v.viewH /= z;
       v.camX = cxw - (cxw - v.camX) / z; v.camY = cyw - v.viewH / 2;
     }
+    // trigger camera fx: zoom around the player, shake
+    const cfx = cameraFx(this.C, sim);
+    if (cfx.zoom !== 1) {
+      const z = cfx.zoom, cxw = px, cyw = v.camY + v.viewH / 2;
+      v.scale *= z; v.viewW /= z; v.viewH /= z;
+      v.camX = cxw - (cxw - v.camX) / z; v.camY = cyw - v.viewH / 2;
+    }
+    if (cfx.shake > 0 && !save.settings.noShake) { v.camX += (Math.random() - 0.5) * cfx.shake * 2; v.camY += (Math.random() - 0.5) * cfx.shake * 2; }
     // camera shake (death only), decays in ~0.3 s
     this.shake *= Math.exp(-rdt * 9);
     if (this.shake > 0.02) { v.camX += (Math.random() - 0.5) * 7 * this.shake; v.camY += (Math.random() - 0.5) * 7 * this.shake; }
