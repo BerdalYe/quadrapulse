@@ -37,15 +37,15 @@ The reference images stay outside the repo. Nothing from RobTop's files is used.
 Done: **Color, Move, Pulse, Alpha, Toggle, Spawn** (with spawn-only triggers), **Stop, Rotate, Shake, Zoom**. The levels use them for drop shakes and zooms, orbiting saws and reveals. Remaining, ranked by value:
 1. **Scale**, **Follow**, **Follow player Y**
 2. **Camera offset**, **Camera rotate**
-4. **Collision / Touch / Count / Pickup / Counter** (logic, mostly for platformer levels)
-5. Shader effects (**Shockwave, Glitch, Chromatic, Grayscale, Pixelate, Radial blur...**), **Song / SFX**, **Time warp**, **Teleport**
+3. **Collision / Touch / Count / Pickup / Counter** (logic, mostly for platformer levels)
+4. Shader effects (**Shockwave, Glitch, Chromatic, Grayscale, Pixelate, Radial blur...**), **Song / SFX**, **Time warp**, **Teleport**
 
 ## Gameplay objects
 We have the full core set: all 8 modes, spikes, blocks, slabs, saws, all orbs and pads, gravity/size/mirror/dual/speed portals and coins. Missing:
 * **slopes**
 * half-block and edge spikes
+* collectibles beyond coins (keys and similar)
 
 Teleport portals and the green gravity-toggle portal are done.
 
 Practice mode now has its own calm song that keeps playing across deaths.
-* collectibles beyond coins (keys and similar)
