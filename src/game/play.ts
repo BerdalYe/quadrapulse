@@ -3,6 +3,7 @@ import { compile, Sim, type Compiled, type StartOpts } from '../engine/sim';
 import { TPS, DT, SPEEDS } from '../engine/constants';
 import type { LevelData } from '../levels/types';
 import { World, visualState, type View, ORB_COL, PORTAL_COL } from '../render/renderer';
+import { hex6 } from '../render/fx';
 import { input } from '../input/input';
 import { advance } from '../engine/loop';
 import { audio } from '../audio/audio';
@@ -36,6 +37,9 @@ export class Play {
   bestThisSession = 0;
   lastBeat = -1;
   punch = 0;
+  shake = 0; flash = 0; flashCol = '255,255,255';
+  private pulse = 0;
+  private fireworkT = 0;
   attemptX = 0; attemptY = 140;
   onComplete: ((s: RunStats) => void) | null = null;
   private lastJumps = 0;
@@ -65,7 +69,7 @@ export class Play {
     this.state = 'play';
     this.acc = 0;
     this.attempt++;
-    this.world.trails = [[], []];
+    for (const r of this.world.ribbons) r.clear();
     if (!this.opts.testMode && !this.opts.demo) {
       const pr = progress(this.level.id);
       pr.attempts++; save.stats.attempts++;
@@ -130,7 +134,8 @@ export class Play {
 
   private die() {
     this.state = 'dead'; this.deathT = 0;
-    for (const q of this.sim.players) this.world.burst(q.x, q.y, save.icon.c1);
+    for (const q of this.sim.players) this.world.explode(q, save.icon, SPEEDS[this.sim.speed]);
+    this.shake = 1; this.flash = 0.18;
     if (this.opts.demo) return;
     audio.stop(); audio.death();
     const pct = Math.floor(this.sim.progress() * 100);
@@ -143,7 +148,9 @@ export class Play {
     if (this.opts.demo) { this.respawn(); return; }
     audio.stop(); audio.complete();
     const p = this.sim.players[0];
-    for (let i = 0; i < 4; i++) this.world.burst(p.x + 60 + i * 30, p.y + (i - 2) * 30, ['#ffe23c', '#5dff5d', '#3cd8ff', '#ff5ad1'][i], 30, 340);
+    this.world.fx.flash(this.C.endX, p.y, '#ffffff', 260, 0.6, 30);
+    for (let k = 0; k < 3; k++) this.world.fx.ring(this.C.endX, p.y, k ? '#ffe23c' : '#ffffff', 160 + k * 90, 0.6 + k * 0.2, 7 - k * 2);
+    this.flash = 0.6; this.fireworkT = 0;
     this.recordProgress(100);
     if (!this.opts.testMode && !this.practice) {
       const pr = progress(this.level.id);
@@ -172,6 +179,14 @@ export class Play {
       if (this.deathT >= 0.4) this.respawn();
     } else if (this.state === 'done') {
       this.doneT += dt;
+      // fireworks over the first ~1.6 s
+      this.fireworkT -= dt;
+      if (this.fireworkT <= 0 && this.doneT < 1.6 && !this.opts.demo) {
+        this.fireworkT = 0.16;
+        const cols = ['#ffe23c', '#5dff5d', '#3cd8ff', '#ff5ad1', '#ff8a2a', save.icon.c1];
+        const v = makeView(window.innerWidth, window.innerHeight, 1, this.camX, this.camY);
+        this.world.burst(v.camX + v.viewW * (0.15 + Math.random() * 0.7), v.camY + v.viewH * (0.35 + Math.random() * 0.5), cols[Math.floor(Math.random() * cols.length)], 28, 300);
+      }
       if (this.doneT > 1.7 && !this.completeShown) {
         this.completeShown = true;
         this.onComplete?.({ attempts: this.attempt, jumps: this.jumps, time: this.time, practice: this.practice, levelId: this.level.id });
@@ -181,18 +196,51 @@ export class Play {
 
   private handleEvents() {
     const ev = this.sim.ev!;
+    const fx = this.world.fx;
     for (const e of ev) {
       switch (e.type) {
-        case 'orb': this.world.ring(e.x, e.y, ORB_COL[e.extra as string] || '#fff', 45); break;
-        case 'pad': this.world.ring(e.x, e.y - 12, ORB_COL[e.extra as string] || '#fff', 35); break;
-        case 'portal':
-          this.world.ring(e.x, e.y, PORTAL_COL[e.extra as string] || '#fff', 60);
-          if ((e.extra as string).startsWith('m_')) this.punch = 1;
+        case 'orb': {
+          const col = hex6(ORB_COL[e.extra as string] || '#fff');
+          fx.flash(e.x, e.y, col === '#202020' ? '#ff3030' : col, 70, 0.28, 18);
+          fx.ring(e.x, e.y, '#ffffff', 52, 0.32, 5);
+          fx.ring(e.x, e.y, col, 38, 0.4, 3);
+          fx.sparks(e.x, e.y, col, 14, 260, { life: 0.4, size: 7 });
+          this.world.streakUntil[e.pi] = this.world.clock + 0.45;
+          break;
+        }
+        case 'pad': {
+          const col = hex6(ORB_COL[e.extra as string] || '#fff');
+          const f = this.sim.players[e.pi]?.flip ?? 1;
+          fx.ring(e.x, e.y - 13 * f, col, 34, 0.3, 4, 6, 0.35);
+          fx.sparks(e.x, e.y - 12 * f, col, 16, 320, { dir: f > 0 ? Math.PI / 2 : -Math.PI / 2, spread: 1.2, life: 0.45, size: 7 });
+          this.world.streakUntil[e.pi] = this.world.clock + 0.45;
+          break;
+        }
+        case 'portal': {
+          const col = hex6(PORTAL_COL[e.extra as string] || '#fff');
+          fx.flash(e.x + 10, e.y, col, 70, 0.3, 20, 0.8);
+          fx.ring(e.x + 10, e.y, col, 75, 0.4, 4, 10, 1.6);
+          fx.sparks(e.x + 10, e.y, col, 16, 260, { life: 0.4, size: 7 });
+          if ((e.extra as string).startsWith('m_')) { this.punch = 1; this.flash = Math.max(this.flash, 0.12); }
+          if ((e.extra as string).startsWith('g_')) this.world.streakUntil[e.pi] = this.world.clock + 0.4;
+          break;
+        }
+        case 'jump':
+          if (save.settings.particles) fx.squares(e.x - 6, e.y - 14 * (this.sim.players[e.pi]?.flip ?? 1), '#ffffff', 4, 90, { dir: Math.PI, spread: 1.4, life: 0.25, size: 4, g: 0 });
           break;
         case 'land':
-          if (save.settings.particles) for (let i = 0; i < 4; i++) this.world.particles.push({ x: e.x - 10, y: e.y - 14 * (this.sim.players[e.pi]?.flip ?? 1), vx: -40 - Math.random() * 60, vy: Math.random() * 40, life: 0, max: 0.3, size: 3, color: '#fff', kind: 0, g: -100 });
+          if (save.settings.particles) {
+            const f = this.sim.players[e.pi]?.flip ?? 1;
+            fx.squares(e.x, e.y - 14 * f, '#ffffff', 6, 110, { dir: f > 0 ? Math.PI / 2 : -Math.PI / 2, spread: 2.6, life: 0.3, size: 4, g: -300 * f });
+          }
           break;
-        case 'spider': this.world.rings.push({ x: e.x, y: (e.y + (e.extra as number)) / 2, r0: 4, r1: 20, life: 0, max: 0.2, color: save.icon.c2, w: 6 }); break;
+        case 'flip': this.world.streakUntil[e.pi] = this.world.clock + 0.3; break;
+        case 'spider': {
+          const fy = e.extra as number;
+          for (let k = 0; k <= 6; k++) fx.add({ k: 1, x: e.x - k * 2, y: fy + (e.y - fy) * k / 6, max: 0.22, s0: 12, s1: 2, col: hex6(save.icon.c2) });
+          fx.ring(e.x, e.y, hex6(save.icon.c2), 26, 0.25, 4);
+          break;
+        }
       }
     }
     ev.length = 0;
@@ -232,9 +280,18 @@ export class Play {
       v.scale *= z; v.viewW /= z; v.viewH /= z;
       v.camX = cxw - (cxw - v.camX) / z; v.camY = cyw - v.viewH / 2;
     }
+    // camera shake (death only), decays in ~0.3 s
+    this.shake *= Math.exp(-rdt * 9);
+    if (this.shake > 0.02) { v.camX += (Math.random() - 0.5) * 7 * this.shake; v.camY += (Math.random() - 0.5) * 7 * this.shake; }
     const songT = this.songOffset(sim) + (this.state === 'play' ? alpha * DT : 0);
     const beatPos = songT * this.bpm / 60;
-    const beat = Math.exp(-((beatPos % 1 + 1) % 1) * 5);
+    const beatT = Math.exp(-((beatPos % 1 + 1) % 1) * 5);
+    // visual pulse follows the actual music loudness (falls back to the beat clock when silent)
+    const amp = this.opts.demo || this.state !== 'play' ? 0 : audio.level(rdt);
+    this.pulse = Math.max(amp * amp, beatT * 0.55);
+    const beat = this.pulse;
+    this.world.fx.enabled = save.settings.particles;
+    this.world.holdHint = sim.hold;
     const vs = visualState(this.level, this.C, sim);
     const W_ = this.world;
     W_.lowDetail = save.settings.lowDetail;
@@ -259,11 +316,23 @@ export class Play {
       c.save(); c.translate(q.x, q.y); c.rotate(Math.PI / 4);
       c.fillStyle = '#5dff5d'; c.strokeStyle = '#fff'; c.lineWidth = 2; c.fillRect(-7, -7, 14, 14); c.strokeRect(-7, -7, 14, 14); c.restore();
     }
-    if (this.state !== 'dead') W_.drawPlayers(c, sim, alpha, save.icon, songT, save.icon.glow);
+    if (this.state === 'play' || this.state === 'paused') W_.drawPlayers(c, sim, alpha, save.icon, songT, save.icon.glow);
+    else if (this.state === 'done' && this.doneT < 0.35) {
+      // the icon flies into the end gate and is absorbed
+      const k = 1 - this.doneT / 0.35;
+      const q = sim.players[0], ox = q.x;
+      q.x = q.px = ox + (this.C.endX - ox) * (1 - k);
+      c.save(); c.translate(q.x, q.y); c.scale(k, k); c.translate(-q.x, -q.y);
+      W_.drawPlayers(c, sim, 1, save.icon, songT, save.icon.glow);
+      c.restore(); q.x = q.px = ox;
+    }
+    W_.drawPortalFronts(c);
     W_.drawEffects(c);
     if (showHitboxes) W_.drawHitboxes(c, v, sim);
     // ---- screen-space HUD
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.flash *= Math.exp(-rdt * 7);
+    if (this.flash > 0.01) { c.fillStyle = `rgba(${this.flashCol},${this.flash})`; c.fillRect(0, 0, W, H); }
     const [ax, ay] = W_.toScreen(v, this.attemptX, this.attemptY);
     if (this.attempt === 1 && !this.opts.demo && !this.opts.start?.x) {
       const [nx, ny] = W_.toScreen(v, 420, 230);
@@ -277,7 +346,7 @@ export class Play {
         c.strokeText(sub, nx, ny + 32 * v.scale / 1.6); c.fillStyle = '#ffe23c'; c.fillText(sub, nx, ny + 32 * v.scale / 1.6);
       }
     }
-    if (ax > -400 && ax < W + 400 && !this.opts.demo) {
+    if (ax > -400 && ax < W + 400 && !this.opts.demo && this.state !== 'done') {
       c.font = `bold ${Math.round(28 * v.scale / 1.6)}px "Trebuchet MS", system-ui, sans-serif`;
       c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 5; c.strokeStyle = '#000'; c.fillStyle = '#fff';
       const txt = (this.practice ? 'Practice · ' : '') + 'Attempt ' + this.attempt;
@@ -296,12 +365,22 @@ export class Play {
     c.strokeText(pt, bx + bw + 10, by + 5); c.fillText(pt, bx + bw + 10, by + 5);
     if (showFps) { c.textAlign = 'left'; c.strokeText(this.fps + ' FPS', 10, 18); c.fillText(this.fps + ' FPS', 10, 18); }
     if (this.state === 'done') {
-      const u = Math.min(1, this.doneT / 0.4);
-      c.save(); c.translate(W / 2, H * 0.42); c.scale(0.6 + 0.4 * u, 0.6 + 0.4 * u);
-      c.font = `bold ${Math.min(64, W / 11)}px "Trebuchet MS", system-ui, sans-serif`; c.textAlign = 'center';
-      c.lineWidth = 8; c.strokeStyle = '#000'; c.fillStyle = this.practice ? '#5dff5d' : '#ffe23c';
-      const t = this.practice ? 'PRACTICE COMPLETE!' : 'LEVEL COMPLETE!';
-      c.globalAlpha = u; c.strokeText(t, 0, 0); c.fillText(t, 0, 0); c.restore();
+      // elastic pop-in, then a gentle breathing glow
+      const tt = Math.max(0, this.doneT - 0.15);
+      const u = Math.min(1, tt / 0.55);
+      const el = u >= 1 ? 1 : 1 - Math.pow(2, -10 * u) * Math.cos(u * 10.5);
+      const sc = el * (1 + 0.03 * Math.sin(this.doneT * 6));
+      if (tt > 0) {
+        c.save(); c.translate(W / 2, H * 0.4); c.scale(sc, sc); c.rotate((1 - Math.min(1, u * 1.5)) * -0.12);
+        c.font = `900 ${Math.min(72, W / 10)}px "Trebuchet MS", system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        const t = this.practice ? 'PRACTICE COMPLETE!' : 'LEVEL COMPLETE!';
+        const col = this.practice ? '#5dff5d' : '#ffe23c';
+        c.shadowColor = col; c.shadowBlur = 24;
+        c.lineWidth = 10; c.strokeStyle = '#000'; c.strokeText(t, 0, 0);
+        const g = c.createLinearGradient(0, -30, 0, 30); g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, col); g.addColorStop(1, this.practice ? '#1c9a2c' : '#ff9a1c');
+        c.fillStyle = g; c.fillText(t, 0, 0);
+        c.restore();
+      }
     }
   }
 }

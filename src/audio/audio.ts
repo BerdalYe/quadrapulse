@@ -39,6 +39,8 @@ const degToSemi = (deg: number) => Math.floor(deg / 7) * 12 + SCALE[((deg % 7) +
 export class AudioEngine {
   ctx: AudioContext | null = null;
   master!: GainNode; music!: GainNode; sfx!: GainNode; comp!: DynamicsCompressorNode;
+  analyser: AnalyserNode | null = null; private buf: Uint8Array | null = null;
+  private lvl = 0; private peak = 0.05;
   noise!: AudioBuffer;
   musicVol = 0.8; sfxVol = 0.8;
   private timer: number | null = null;
@@ -57,7 +59,9 @@ export class AudioEngine {
     this.comp.threshold.value = -14; this.comp.ratio.value = 4;
     this.master = ctx.createGain(); this.master.gain.value = 0.9;
     this.music = ctx.createGain(); this.sfx = ctx.createGain();
-    this.music.connect(this.comp); this.sfx.connect(this.comp); this.comp.connect(this.master); this.master.connect(ctx.destination);
+    this.music.connect(this.comp); this.sfx.connect(this.comp);
+    this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = 0;
+    this.music.connect(this.analyser); this.buf = new Uint8Array(this.analyser.fftSize); this.comp.connect(this.master); this.master.connect(ctx.destination);
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.setVolumes(this.musicVol, this.sfxVol);
@@ -94,6 +98,18 @@ export class AudioEngine {
     for (const n of this.live) { try { n.stop(now + 0.01); } catch { /* ok */ } }
     this.live = [];
     this.spec = null;
+  }
+  /** Music loudness 0..1 (fast attack, slow release, normalised to recent peaks) - drives the visual pulse. */
+  level(dt: number): number {
+    if (!this.analyser || !this.buf || !this.ctx || this.ctx.state !== 'running') { this.lvl *= Math.exp(-dt * 6); return this.lvl; }
+    this.analyser.getByteTimeDomainData(this.buf as any);
+    let sum = 0;
+    for (let i = 0; i < this.buf.length; i++) { const v = (this.buf[i] - 128) / 128; sum += v * v; }
+    const rms = Math.sqrt(sum / this.buf.length);
+    this.peak = Math.max(rms, this.peak * Math.exp(-dt * 0.4), 0.02);
+    const target = Math.min(1, rms / this.peak);
+    this.lvl = target > this.lvl ? target : this.lvl + (target - this.lvl) * (1 - Math.exp(-dt * 9));
+    return this.lvl;
   }
   /** Seconds since song start (audio clock). */
   time() { return this.ctx ? this.ctx.currentTime - this.t0 : 0; }

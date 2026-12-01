@@ -4,6 +4,7 @@ import { ease } from '../engine/sim';
 import { TPS } from '../engine/constants';
 import type { LevelData, RGB } from '../levels/types';
 import { drawPlayer, type IconStyle } from './icons';
+import { FX, Ribbon, glowSprite, hex6 } from './fx';
 import { drawThemeBackground, drawThemeGround, blockDetail, themeAccent, hash, mix, type ThemeId, THEME_IDS } from './themes';
 
 export interface View { W: number; H: number; dpr: number; scale: number; viewW: number; viewH: number; camX: number; camY: number; mirror: boolean }
@@ -60,9 +61,13 @@ export function visualState(level: LevelData, C: Compiled, sim: Sim | null): Vis
 export class World {
   sorted: CObj[];
   edges = new Map<CObj, number>(); // bitmask of exposed edges: 1 top 2 right 4 bottom 8 left
-  particles: Particle[] = [];
-  rings: Ring[] = [];
-  trails: { x: number; y: number }[][] = [[], []];
+  fx = new FX();
+  ribbons: Ribbon[] = [new Ribbon(0.55), new Ribbon(0.55)];
+  streakUntil = [0, 0];
+  frameDt = 1 / 60;
+  clock = 0;
+  portalFronts: { x: number; y: number; col: string; tall: number }[] = [];
+  private iconCache = new Map<string, HTMLCanvasElement>();
   visFloor = 0; visCeil: number | null = null;
   theme: ThemeId;
   constructor(public level: LevelData, public C: Compiled) {
@@ -81,21 +86,48 @@ export class World {
     }
   }
 
+  /** firework-style burst */
   burst(x: number, y: number, color: string, n = 34, speed = 260) {
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random());
-      this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 0.5 + Math.random() * 0.5, size: 3 + Math.random() * 5, color, kind: (i % 3) as 0 | 1 | 2, g: -300 });
-    }
-    this.rings.push({ x, y, r0: 5, r1: 90, life: 0, max: 0.45, color: '#fff', w: 4 });
+    const col = hex6(color);
+    this.fx.sparks(x, y, col, n, speed, { life: 0.9, size: 9, g: -120, drag: 1.6 });
+    this.fx.squares(x, y, col, Math.round(n / 3), speed * 0.8, { life: 0.9, size: 6 });
+    this.fx.flash(x, y, col, 70, 0.3);
+    this.fx.ring(x, y, '#ffffff', 90, 0.45, 4);
   }
-  ring(x: number, y: number, color: string, r1 = 40) { this.rings.push({ x, y, r0: 10, r1, life: 0, max: 0.35, color, w: 3 }); }
+  ring(x: number, y: number, color: string, r1 = 40) { this.fx.ring(x, y, hex6(color), r1, 0.35, 3); }
 
-  update(dt: number) {
-    for (const p of this.particles) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.vx *= 1 - dt * 1.5; }
-    this.particles = this.particles.filter(p => p.life < p.max);
-    for (const r of this.rings) r.life += dt;
-    this.rings = this.rings.filter(r => r.life < r.max);
+  /** pre-rendered image of the player icon (for the death shatter) */
+  iconImage(icon: IconStyle, mode: string, rot: number, flip: number): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const key = icon.shape + icon.c1 + icon.c2 + mode + Math.round(rot) + flip;
+    let cv = this.iconCache.get(key);
+    if (!cv) {
+      cv = document.createElement('canvas'); cv.width = cv.height = 72;
+      const c = cv.getContext('2d')!; c.translate(36, 36); c.scale(2, 2);
+      drawPlayer(c, mode, icon, rot, 0, flip, true);
+      if (this.iconCache.size > 40) this.iconCache.clear();
+      this.iconCache.set(key, cv);
+    }
+    return cv;
   }
+
+  /** GD-style death: icon shatters, white flash, double shockwave, glowing sparks */
+  explode(p: Player, icon: IconStyle, vx: number) {
+    const img = this.iconImage(icon, p.mode, p.rot, p.flip);
+    const size = p.mini ? 18 : 30;
+    if (img) this.fx.shatter(img, p.x, p.y, size * 1.25, 3, vx);
+    this.fx.flash(p.x, p.y, '#ffffff', 120, 0.28, 20);
+    this.fx.flash(p.x, p.y, hex6(icon.c1), 90, 0.45, 10, 0.8);
+    this.fx.ring(p.x, p.y, '#ffffff', 115, 0.42, 6);
+    this.fx.ring(p.x, p.y, hex6(icon.c2), 70, 0.5, 4);
+    this.fx.sparks(p.x, p.y, hex6(icon.c1), 26, 420, { life: 0.6, size: 9, drag: 3.5 });
+    this.fx.sparks(p.x, p.y, hex6(icon.c2), 18, 300, { life: 0.7, size: 7, drag: 3 });
+    this.fx.squares(p.x, p.y, hex6(icon.c1), 10, 260, { life: 0.7, size: 6 });
+  }
+
+  update(dt: number) { this.fx.update(dt); this.frameDt = dt; this.clock += dt; }
+  /** emit with a per-second rate, frame-rate independent */
+  private chance(rate: number) { return Math.random() < rate * this.frameDt; }
 
   /** set world transform (y up) */
   worldTf(c: CanvasRenderingContext2D, v: View) {
@@ -117,10 +149,10 @@ export class World {
   /** a few sparks rising from the ground line on every beat */
   beatSparks(v: View, vs: VisualState, floor: number) {
     const acc = themeAccent(this.theme, vs.line, vs.bg);
-    const col = css(acc);
-    for (let i = 0; i < 7; i++) {
+    const col = '#' + acc.map(n => Math.round(n).toString(16).padStart(2, '0')).join('');
+    for (let i = 0; i < 9; i++) {
       const x = v.camX + Math.random() * v.viewW;
-      this.particles.push({ x, y: floor + 2, vx: (Math.random() - 0.5) * 20, vy: 60 + Math.random() * 90, life: 0, max: 0.5 + Math.random() * 0.4, size: 2 + Math.random() * 3, color: col, kind: 1, g: -60 });
+      this.fx.add({ k: 1, x, y: floor + 6 + Math.random() * 10, vx: (Math.random() - 0.5) * 20, vy: 40 + Math.random() * 90, max: 0.6 + Math.random() * 0.5, s0: 2 + Math.random() * 2.5, s1: 4, a0: 0.7, col, drag: 0.5, g: -30 });
     }
   }
 
@@ -160,6 +192,7 @@ export class World {
     const blockFill = new Path2D(), blockEdge = new Path2D(), spikes = new Path2D(), blockDet = new Path2D(), spikeIn = new Path2D();
     const singles: (() => void)[] = [], decos: (() => void)[] = [];
     const accent = themeAccent(this.theme, vs.line, vs.bg);
+    this.portalFronts.length = 0;
     const glowA = 0.25 + beat * 0.35;
     for (let i = lo; i < arr.length; i++) {
       const o = arr[i];
@@ -220,7 +253,7 @@ export class World {
     c.fillStyle = tg; c.fill(blockFill);
     c.strokeStyle = css(accent, 0.22 + beat * 0.12); c.lineWidth = 1.5; c.stroke(blockDet);
     c.lineCap = 'square';
-    c.strokeStyle = css(line, glowA * 0.35); c.lineWidth = 7; c.stroke(blockEdge);
+    c.strokeStyle = css(line, glowA * 0.3); c.lineWidth = 8; c.stroke(blockEdge);
     c.strokeStyle = css(line, 0.95); c.lineWidth = 2; c.stroke(blockEdge);
     // batched spikes
     c.lineJoin = 'miter';
@@ -246,7 +279,16 @@ export class World {
       }
       case 'orb': {
         const col = ORB_COL[o.t];
-        const s = 1 + beat * 0.15 - (used ? 0.3 : 0);
+        const s = 1 + beat * 0.22 - (used ? 0.3 : 0);
+        if (!editor) {
+          const gcol = o.t === 'ok' ? '#ff3030' : col;
+          const gs = glowSprite(gcol);
+          if (gs) { c.globalCompositeOperation = 'lighter'; const r = (26 + beat * 12) * (used ? 0.6 : 1); const a0 = c.globalAlpha; c.globalAlpha = a0 * (used ? 0.25 : 0.55 + beat * 0.3); c.drawImage(gs, x - r, y - r, r * 2, r * 2); c.globalAlpha = a0; c.globalCompositeOperation = 'source-over'; }
+          if (!used && this.chance(9)) {
+            const a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 10;
+            this.fx.add({ k: 1, x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: -Math.cos(a) * r * 2.6, vy: -Math.sin(a) * r * 2.6, max: 0.38, s0: 2, s1: 6, col: gcol });
+          }
+        }
         c.save(); c.translate(x, y);
         c.globalAlpha *= used ? 0.4 : 1;
         c.beginPath(); c.arc(0, 0, 18 * s, 0, Math.PI * 2); c.fillStyle = col + '33'; c.fill();
@@ -262,6 +304,12 @@ export class World {
       }
       case 'pad': {
         const col = ORB_COL[o.t];
+        if (!editor && !used) {
+          const up = (o.r & 3) === 2 ? -1 : 1, by = y - 15 * up;
+          const gs = glowSprite(col);
+          if (gs) { c.globalCompositeOperation = 'lighter'; const a0 = c.globalAlpha; c.globalAlpha = a0 * (0.45 + beat * 0.3); c.drawImage(gs, x - 22, by - 14, 44, 28); c.globalAlpha = a0; c.globalCompositeOperation = 'source-over'; }
+          if (this.chance(14)) this.fx.add({ k: 1, x: x + (Math.random() - 0.5) * 22, y: by + 2 * up, vy: (40 + Math.random() * 70) * up, max: 0.45, s0: 5, s1: 0, col, drag: 1 });
+        }
         c.save(); c.translate(x, y); c.rotate(-(o.r & 3) * Math.PI / 2);
         c.globalAlpha *= used ? 0.55 : 1;
         c.beginPath(); c.moveTo(-13, -15); c.quadraticCurveTo(0, -15 + 14 + beat * 3, 13, -15); c.closePath();
@@ -287,6 +335,15 @@ export class World {
           c.beginPath(); c.ellipse(0, 0, 22, 26, 0, 0, Math.PI * 2); c.strokeStyle = col + '88'; c.lineWidth = 3; c.stroke();
         } else {
           const tall = o.t.startsWith('g_') ? 38 : 44;
+          if (!editor) {
+            const gs = glowSprite(col);
+            if (gs) { c.globalCompositeOperation = 'lighter'; const a0 = c.globalAlpha; c.globalAlpha = a0 * (0.35 + beat * 0.25); c.drawImage(gs, -30, -tall - 10, 60, tall * 2 + 20); c.globalAlpha = a0; c.globalCompositeOperation = 'source-over'; }
+            if (this.chance(16)) {
+              const yy = (Math.random() - 0.5) * tall * 1.8;
+              this.fx.add({ k: 1, x: x + 30 + Math.random() * 25, y: y + yy, vx: -110 - Math.random() * 60, vy: -yy * 1.2, max: 0.35, s0: 5, s1: 1, col });
+            }
+            this.portalFronts.push({ x, y, col, tall });
+          }
           const g = c.createRadialGradient(0, 0, 2, 0, 0, tall);
           g.addColorStop(0, col + '00'); g.addColorStop(0.7, col + '33'); g.addColorStop(1, col + '00');
           c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, 18, tall, 0, 0, Math.PI * 2); c.fill();
@@ -387,46 +444,59 @@ export class World {
       const x = lerp(p.px, p.x, alpha), y = lerp(p.py, p.y, alpha);
       let rot = p.rot;
       if (Math.abs(p.rot - p.prot) < 60) rot = lerp(p.prot, p.rot, alpha);
-      // trails
-      const tr = this.trails[i];
-      const tm = p.mode;
-      if (tm === 'wave') {
-        tr.push({ x, y });
-        if (tr.length > 90) tr.shift();
-      } else if (tr.length) tr.length = 0;
-      if (tr.length > 1) {
-        c.lineJoin = 'round'; c.lineCap = 'round';
-        c.beginPath(); tr.forEach((q, k) => (k ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)));
-        c.strokeStyle = icon.c2 + '55'; c.lineWidth = p.mini ? 7 : 11; c.stroke();
-        c.strokeStyle = icon.c2; c.lineWidth = p.mini ? 3 : 5; c.stroke();
-        c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke();
+      const tm = p.mode, c1 = hex6(icon.c1), c2 = hex6(icon.c2), sc = p.mini ? 0.6 : 1;
+      // ribbon: always for the wave, a short streak for other modes after orbs/pads/portals
+      const rb = this.ribbons[i];
+      const now = this.clock;
+      if (tm === 'wave') { rb.life = 0.6; rb.push(x, y, now); }
+      else if (now < this.streakUntil[i]) { rb.life = 0.3; rb.push(x, y, now); }
+      rb.prune(now);
+      if (tm === 'wave') rb.draw(c, now, c2, (p.mini ? 6 : 10), true);
+      else rb.draw(c, now, c2, 20 * sc, true);
+      // exhaust fire for flying vehicles
+      if (tm === 'ship' || tm === 'ufo' || tm === 'swing') {
+        const ang = -rot * Math.PI / 180 * (p.flip < 0 ? -1 : 1);
+        const bx = x - Math.cos(ang) * 15 * sc, by = y + (tm === 'ufo' ? -6 * p.flip : -Math.sin(-ang) * 15 * sc + 2 * p.flip);
+        const strong = tm === 'ship' && this.holdHint;
+        const rate = strong ? 70 : 38;
+        const n = Math.max(0, Math.round(rate * this.frameDt + Math.random() - 0.5));
+        for (let k = 0; k < n; k++) {
+          const sp = (strong ? 160 : 90) + Math.random() * 60;
+          this.fx.add({ k: 1, x: bx, y: by, vx: -Math.cos(ang) * sp + (Math.random() - 0.5) * 30, vy: Math.sin(-ang) * -sp * 0.3 + (Math.random() - 0.5) * 30, max: 0.22 + Math.random() * 0.15, s0: (strong ? 11 : 8) * sc, s1: 1, col: Math.random() < 0.55 ? c1 : c2, drag: 2 });
+        }
       }
-      if ((tm === 'ship' || tm === 'ufo' || tm === 'swing') && Math.random() < 0.9) {
-        this.particles.push({ x: x - 14, y: y - p.flip * 4, vx: -60 - Math.random() * 60, vy: (Math.random() - 0.5) * 40, life: 0, max: 0.35, size: 3 + Math.random() * 3, color: Math.random() < 0.5 ? icon.c1 : icon.c2, kind: 0, g: 0 });
+      // ground dust while rolling/sliding along a surface
+      if (p.ground && (tm === 'cube' || tm === 'ball' || tm === 'robot' || tm === 'spider') && this.chance(30)) {
+        const fy = y - p.flip * 15 * sc;
+        this.fx.add({ k: 0, x: x - 8 * sc, y: fy, vx: -60 - Math.random() * 80, vy: p.flip * (20 + Math.random() * 50), max: 0.3, s0: 3.5 * sc, s1: 0.5, col: c2, add: false, drag: 2, g: -p.flip * 200 });
+      }
+      // soft additive glow behind the icon
+      if (glow) {
+        const gs = glowSprite(c2);
+        if (gs) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.35; const r = 34 * sc; c.drawImage(gs, x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
       }
       c.save(); c.translate(x, y);
-      const sc = p.mini ? 0.6 : 1;
       c.scale(sc, -sc);
-      if (glow) { c.shadowColor = icon.c2; c.shadowBlur = 10; }
+      if (glow) { c.shadowColor = icon.c2; c.shadowBlur = 8; }
       drawPlayer(c, tm, icon, rot, time, p.flip, p.ground);
       c.restore();
     });
   }
 
-  drawEffects(c: CanvasRenderingContext2D) {
-    for (const p of this.particles) {
-      const a = 1 - p.life / p.max;
-      c.globalAlpha = a; c.fillStyle = p.color;
-      const s = p.size * (0.5 + a * 0.5);
-      if (p.kind === 1) { c.beginPath(); c.arc(p.x, p.y, s / 2, 0, Math.PI * 2); c.fill(); }
-      else c.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+  holdHint = false;
+
+  drawEffects(c: CanvasRenderingContext2D) { this.fx.draw(c); }
+
+  /** front halves of portals, drawn over the player so you visibly fly *through* them */
+  drawPortalFronts(c: CanvasRenderingContext2D) {
+    for (const p of this.portalFronts) {
+      c.save(); c.translate(p.x, p.y);
+      c.lineWidth = 6; c.strokeStyle = '#000';
+      c.beginPath(); c.ellipse(0, 0, 12, p.tall - 4, 0, -Math.PI / 2, Math.PI / 2); c.stroke();
+      c.lineWidth = 3.5; c.strokeStyle = p.col; c.stroke();
+      c.globalCompositeOperation = 'lighter'; c.lineWidth = 7; c.globalAlpha = 0.25; c.stroke();
+      c.restore();
     }
-    for (const r of this.rings) {
-      const u = r.life / r.max;
-      c.globalAlpha = 1 - u; c.strokeStyle = r.color; c.lineWidth = r.w * (1 - u) + 0.5;
-      c.beginPath(); c.arc(r.x, r.y, lerp(r.r0, r.r1, ease('out', u)), 0, Math.PI * 2); c.stroke();
-    }
-    c.globalAlpha = 1;
   }
 
   drawEnd(c: CanvasRenderingContext2D, v: View, endX: number) {

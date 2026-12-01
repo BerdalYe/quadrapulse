@@ -151,30 +151,26 @@ function spireBg(c: CanvasRenderingContext2D, v: BgView, bg: RGB, beat: number, 
     const tw = 0.3 + 0.7 * Math.abs(Math.sin(time * (1 + hash(i, 64) * 2) + i));
     c.fillStyle = `rgba(255,255,255,${0.15 + 0.35 * tw})`; c.fillRect(x, y, 2, 2);
   }
-  // spires: 2 layers of jagged towers
+  // spires: 2 layers of jagged towers, each layer batched into one path (one fill + one stroke)
   for (const [k, span, base, hmin, hmax, dk, li] of [[0.09, 70, 0.78, 0.18, 0.5, 0.35, 0], [0.22, 120, 0.86, 0.22, 0.62, 0.55, 1]] as const) {
     const off = layerOffset(v, k);
     const yOff = v.camY * k * 0.5 * v.scale;
+    const path = new Path2D(), wins = new Path2D();
     for (let i = Math.floor(off / span) - 1; i < Math.floor(off / span) + v.W / span + 2; i++) {
       const s = i * 13 + li * 7777;
       const x = i * span - off, w = span * (0.55 + hash(s, 1) * 0.4);
       const top = v.H * (base - (hmin + hash(s, 2) * (hmax - hmin))) + yOff, bot = v.H + 4;
-      c.beginPath();
-      c.moveTo(x, bot); c.lineTo(x + w * 0.12, top + w * 0.9); c.lineTo(x + w * 0.3, top + w * 0.5);
-      c.lineTo(x + w * 0.5, top); c.lineTo(x + w * 0.7, top + w * 0.55); c.lineTo(x + w * 0.88, top + w * 0.95); c.lineTo(x + w, bot); c.closePath();
-      c.fillStyle = css(darken(bg, dk)); c.fill();
-      c.strokeStyle = css(lighten(bg, 0.45), (li ? 0.22 : 0.12) + beat * 0.2); c.lineWidth = li ? 2.5 : 1.5; c.stroke();
-      // lit windows
-      if (li) for (let wi = 0; wi < 3; wi++) {
-        if (hash(s, 10 + wi) > 0.5) continue;
-        c.fillStyle = css(lighten(bg, 0.8), 0.25 + 0.4 * beat);
-        c.fillRect(x + w * 0.45, top + w * (0.8 + wi * 0.5), w * 0.1, w * 0.18);
-      }
+      path.moveTo(x, bot); path.lineTo(x + w * 0.12, top + w * 0.9); path.lineTo(x + w * 0.3, top + w * 0.5);
+      path.lineTo(x + w * 0.5, top); path.lineTo(x + w * 0.7, top + w * 0.55); path.lineTo(x + w * 0.88, top + w * 0.95); path.lineTo(x + w, bot); path.closePath();
+      if (li) for (let wi = 0; wi < 3; wi++) if (hash(s, 10 + wi) <= 0.5) wins.rect(x + w * 0.45, top + w * (0.8 + wi * 0.5), w * 0.1, w * 0.18);
     }
+    c.fillStyle = css(darken(bg, dk)); c.fill(path);
+    c.strokeStyle = css(lighten(bg, 0.45), (li ? 0.22 : 0.12) + beat * 0.2); c.lineWidth = li ? 2.5 : 1.5; c.stroke(path);
+    if (li) { c.fillStyle = css(lighten(bg, 0.8), 0.25 + 0.4 * beat); c.fill(wins); }
   }
   // diagonal light streaks (near)
   const ls = 300, lo = layerOffset(v, 0.5);
-  c.strokeStyle = css(lighten(bg, 0.7), 0.05 + beat * 0.03); c.lineWidth = 10;
+  c.strokeStyle = css(lighten(bg, 0.7), 0.05 + beat * 0.03); c.lineWidth = 5;
   c.beginPath();
   for (let i = Math.floor(lo / ls) - 1; i < Math.floor(lo / ls) + v.W / ls + 2; i++) {
     if (hash(i, 71) > 0.5) continue;
